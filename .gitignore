@@ -8,5 +8,6 @@ local.properties
 .cache/
 release/
 __pycache__/
+gradle/wrapper/gradle-wrapper.jar
 app/src/main/jniLibs/
 app/src/main/assets/licenses/openai-tunnel-client/

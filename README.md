@@ -67,7 +67,7 @@ The persistent **Stop all** notification action stops listeners, tunnel processe
 
 ## Build
 
-Use JDK 17, Android SDK 35, and Gradle 8.9:
+Use JDK 17, Python 3, Android SDK 35, and Gradle 8.9. The wrapper bootstrap fetches Gradle's official wrapper JAR and verifies its pinned SHA-256 digest; the Gradle distribution is checksum-verified too:
 
 ```sh
 python3 scripts/prepare-tunnel.py
