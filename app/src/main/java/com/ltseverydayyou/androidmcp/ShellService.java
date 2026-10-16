@@ -1,0 +1,12 @@
+package com.ltseverydayyou.androidmcp;
+
+public final class ShellService extends IShell.Stub {
+    public ShellService() { }
+    @Override public String run(String cmd, int timeout, int limit) {
+        try {
+            if (cmd == null || cmd.length() > 32000) throw new IllegalArgumentException("Command too long");
+            return ShellProc.run(new String[]{"/system/bin/sh", "-c", cmd}, Math.max(100, Math.min(timeout, 30000)), Math.max(1024, Math.min(limit, 64000)));
+        } catch (Exception e) { return Json.obj("error", String.valueOf(e.getMessage())).toString(); }
+    }
+    @Override public void destroy() { System.exit(0); }
+}

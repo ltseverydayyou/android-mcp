@@ -1,20 +1,12 @@
-# Build artifacts
-dist/*
-
-# node modules
-node_modules/*
-
-# pnpm store
-.pnpm-store/*
-
-# Cursor
-.cursor/*
-
-# Cursor
-.cursor/*
-
-# macOS
-.DS_Store
-
-# Local release artifacts
+.gradle/
+.idea/
+**/build/
+local.properties
+.keys/
+*.jks
+*.keystore
+.cache/
 release/
+__pycache__/
+app/src/main/jniLibs/
+app/src/main/assets/licenses/openai-tunnel-client/

@@ -1,0 +1,139 @@
+package com.ltseverydayyou.androidmcp;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+
+final class FileStore {
+    private final Context ctx;
+    private final AppState state;
+    FileStore(Context ctx) { this.ctx = ctx; state = AppState.get(ctx); }
+    private String[] parts(String path) {
+        if (path.length() > 1500 || path.startsWith("/") || path.contains("\\") || path.indexOf('\0') >= 0) throw new IllegalArgumentException("Use a relative path.");
+        String[] parts = path.isEmpty() ? new String[0] : path.split("/", -1);
+        for (String s : parts) if (s.equals("..") || s.equals(".") || s.isEmpty() || s.length() > 240) throw new IllegalArgumentException("Invalid path segment.");
+        return parts;
+    }
+    File file(String path) throws Exception {
+        parts(path);
+        File root = new File(ctx.getFilesDir(), "workspace");
+        if (!root.isDirectory() && !root.mkdirs()) throw new IllegalStateException("Could not open workspace");
+        File file = new File(root, path).getCanonicalFile();
+        if (!file.equals(root.getCanonicalFile()) && !file.getPath().startsWith(root.getCanonicalPath() + File.separator)) throw new IllegalArgumentException("Path outside workspace");
+        return file;
+    }
+    private Uri tree() {
+        String raw = state.prefs.getString("tree", "");
+        if (raw.isEmpty()) throw new IllegalStateException("Choose a shared folder in the app first.");
+        Uri tree = Uri.parse(raw);
+        return DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+    }
+    private Uri child(Uri dir, String name) throws Exception {
+        Uri list = DocumentsContract.buildChildDocumentsUriUsingTree(dir, DocumentsContract.getDocumentId(dir));
+        try (Cursor cur = ctx.getContentResolver().query(list, new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (cur != null) while (cur.moveToNext()) if (name.equals(cur.getString(1))) return DocumentsContract.buildDocumentUriUsingTree(dir, cur.getString(0));
+        }
+        return null;
+    }
+    private Uri shared(String path, boolean create, boolean folder) throws Exception {
+        String[] parts = parts(path); Uri cur = tree();
+        for (int i = 0; i < parts.length; i++) {
+            Uri next = child(cur, parts[i]);
+            if (next == null && create) next = DocumentsContract.createDocument(ctx.getContentResolver(), cur,
+                i < parts.length - 1 || folder ? DocumentsContract.Document.MIME_TYPE_DIR : "application/octet-stream", parts[i]);
+            if (next == null) throw new IllegalArgumentException("Path does not exist: " + parts[i]);
+            cur = next;
+        }
+        return cur;
+    }
+    private void checkRoot(String root) {
+        if (!root.equals("workspace") && !root.equals("shared")) throw new IllegalArgumentException("root must be workspace or shared");
+    }
+    JSONArray list(String root, String path, int max) throws Exception {
+        checkRoot(root); JSONArray out = new JSONArray();
+        if (root.equals("workspace")) {
+            File[] files = file(path).listFiles();
+            if (files == null) throw new IllegalArgumentException("Not a directory");
+            java.util.Arrays.sort(files, java.util.Comparator.comparing(File::getName));
+            for (File f : files) {
+                if (out.length() >= max) break;
+                out.put(Json.obj("name", f.getName(), "directory", f.isDirectory(), "size", f.length(), "modified", f.lastModified()));
+            }
+        } else {
+            Uri dir = shared(path, false, true);
+            Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(dir, DocumentsContract.getDocumentId(dir));
+            try (Cursor cur = ctx.getContentResolver().query(kids, new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED}, null, null, null)) {
+                if (cur != null) while (cur.moveToNext() && out.length() < max) out.put(Json.obj("name", cur.getString(0), "directory", DocumentsContract.Document.MIME_TYPE_DIR.equals(cur.getString(1)), "size", cur.getLong(2), "modified", cur.getLong(3)));
+            }
+        }
+        return out;
+    }
+    JSONObject read(String root, String path, int max, boolean base64) throws Exception {
+        checkRoot(root);
+        try (InputStream in = root.equals("workspace") ? Files.newInputStream(file(path).toPath()) : ctx.getContentResolver().openInputStream(shared(path, false, false))) {
+            if (in == null) throw new IllegalStateException("Cannot open file");
+            ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buf = new byte[8192]; int n;
+            while (out.size() <= max && (n = in.read(buf, 0, Math.min(buf.length, max + 1 - out.size()))) > 0) out.write(buf, 0, n);
+            byte[] data = out.toByteArray(); boolean cut = data.length > max;
+            if (cut) data = java.util.Arrays.copyOf(data, max);
+            return Json.obj("path", path, "truncated", cut, "encoding", base64 ? "base64" : "utf8", "content", base64 ? android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP) : new String(data, StandardCharsets.UTF_8));
+        }
+    }
+    JSONObject write(String root, String path, byte[] bytes, boolean overwrite) throws Exception {
+        checkRoot(root); if (parts(path).length == 0) throw new IllegalArgumentException("File name required");
+        if (root.equals("workspace")) {
+            File target = file(path);
+            if (target.exists() && !overwrite) throw new IllegalArgumentException("File exists. Set overwrite=true to replace it.");
+            if (!target.getParentFile().isDirectory() && !target.getParentFile().mkdirs()) throw new IllegalStateException("Could not create parent directory");
+            File temp = File.createTempFile("write-", ".tmp", target.getParentFile());
+            try {
+                Files.write(temp.toPath(), bytes);
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } finally { temp.delete(); }
+        } else {
+            String[] items = parts(path); Uri parent = tree();
+            for (int i = 0; i < items.length - 1; i++) {
+                Uri next = child(parent, items[i]);
+                if (next == null) next = DocumentsContract.createDocument(ctx.getContentResolver(), parent, DocumentsContract.Document.MIME_TYPE_DIR, items[i]);
+                if (next == null) throw new IllegalStateException("Could not create folder"); parent = next;
+            }
+            Uri target = child(parent, items[items.length - 1]);
+            if (target != null && !overwrite) throw new IllegalArgumentException("File exists. Set overwrite=true to replace it.");
+            if (target == null) target = DocumentsContract.createDocument(ctx.getContentResolver(), parent, "application/octet-stream", items[items.length - 1]);
+            if (target == null) throw new IllegalStateException("Could not create file");
+            try (OutputStream out = ctx.getContentResolver().openOutputStream(target, "wt")) {
+                if (out == null) throw new IllegalStateException("Cannot write file"); out.write(bytes);
+            }
+        }
+        return Json.obj("path", path, "bytes", bytes.length);
+    }
+    JSONObject mkdir(String root, String path) throws Exception {
+        checkRoot(root); if (parts(path).length == 0) throw new IllegalArgumentException("Folder name required");
+        if (root.equals("workspace")) { File dir = file(path); if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("Could not create folder"); }
+        else shared(path, true, true);
+        return Json.obj("success", true);
+    }
+    JSONObject delete(String root, String path) throws Exception {
+        checkRoot(root); if (parts(path).length == 0) throw new IllegalArgumentException("Cannot delete a root folder");
+        boolean done;
+        if (root.equals("workspace")) { File f = file(path); if (f.isDirectory()) throw new IllegalArgumentException("Directory deletion is not supported."); done = f.delete(); }
+        else {
+            Uri uri = shared(path, false, false);
+            try (Cursor cur = ctx.getContentResolver().query(uri, new String[]{DocumentsContract.Document.COLUMN_MIME_TYPE}, null, null, null)) {
+                if (cur != null && cur.moveToFirst() && DocumentsContract.Document.MIME_TYPE_DIR.equals(cur.getString(0))) throw new IllegalArgumentException("Directory deletion is not supported.");
+            }
+            done = DocumentsContract.deleteDocument(ctx.getContentResolver(), uri);
+        }
+        return Json.obj("success", done);
+    }
+}

@@ -1,0 +1,190 @@
+package com.ltseverydayyou.androidmcp;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import org.json.JSONObject;
+import java.io.ByteArrayInputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class MainActivity extends Activity {
+    static volatile boolean foreground;
+    private static final String ORIGIN = "https://android-mcp.local";
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService work = Executors.newSingleThreadExecutor();
+    private WebView web;
+    private AppState state;
+    private boolean closed;
+    private final Runnable poll = new Runnable() {
+        @Override public void run() {
+            if (closed || !foreground) return;
+            main.removeCallbacks(this);
+            web.evaluateJavascript("window.renderState&&renderState(" + state.state() + ");", null);
+            main.postDelayed(this, 1500);
+        }
+    };
+    @Override public void onCreate(Bundle saved) {
+        super.onCreate(saved); state = AppState.get(this);
+        web = new WebView(this); web.setBackgroundColor(Color.rgb(10, 10, 10));
+        WebSettings opts = web.getSettings(); opts.setJavaScriptEnabled(true); opts.setDomStorageEnabled(false);
+        opts.setAllowFileAccess(false); opts.setAllowContentAccess(false); opts.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        opts.setSupportMultipleWindows(false); opts.setJavaScriptCanOpenWindowsAutomatically(false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                if (req.getUrl().toString().equals(ORIGIN + "/index.html")) return false;
+                return true;
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                try {
+                    Uri url = req.getUrl();
+                    if (!"https".equals(url.getScheme()) || !"android-mcp.local".equals(url.getHost())) return blocked();
+                    String path = url.getPath();
+                    if (!"/index.html".equals(path) && !"/dashboard.css".equals(path) && !"/app.css".equals(path) && !"/app.js".equals(path)) return blocked();
+                    String mime = path.endsWith(".css") ? "text/css" : path.endsWith(".js") ? "application/javascript" : "text/html";
+                    WebResourceResponse out = new WebResourceResponse(mime, "UTF-8", getAssets().open(path.substring(1)));
+                    out.setResponseHeaders(java.util.Collections.singletonMap("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"));
+                    return out;
+                } catch (Exception e) { return blocked(); }
+            }
+            @Override public void onPageFinished(WebView view, String url) { if (!closed) { main.removeCallbacks(poll); main.post(poll); } }
+        });
+        web.addJavascriptInterface(new Native(), "AndroidMcp"); setContentView(web);
+        if (Build.VERSION.SDK_INT >= 35) {
+            web.setOnApplyWindowInsetsListener((view, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime());
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom); return insets;
+            });
+        }
+        web.loadUrl(ORIGIN + "/index.html");
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 10);
+    }
+    private WebResourceResponse blocked() { return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", java.util.Collections.emptyMap(), new ByteArrayInputStream(new byte[0])); }
+    @Override protected void onResume() { super.onResume(); foreground = true; main.removeCallbacks(poll); main.postDelayed(poll, 300); }
+    @Override protected void onPause() { foreground = false; main.removeCallbacks(poll); super.onPause(); }
+    @Override protected void onDestroy() {
+        closed = true; main.removeCallbacksAndMessages(null); work.shutdownNow();
+        web.removeJavascriptInterface("AndroidMcp"); web.stopLoading(); web.destroy(); super.onDestroy();
+    }
+    private void message(String text) {
+        main.post(() -> { if (!closed) web.evaluateJavascript("window.showMessage&&showMessage(" + JSONObject.quote(Json.clip(text, 1000)) + ");", null); });
+    }
+    private void open(String url) { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
+    private void copy(String text) {
+        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Android MCP", text)); message("Copied to clipboard");
+    }
+    private void service(String action, String key) {
+        Intent intent = new Intent(this, BridgeService.class).setAction(action);
+        if (key != null) intent.putExtra("key", key);
+        startForegroundService(intent);
+    }
+    private void save(JSONObject data) {
+        int port = data.optInt("port", 17890); boolean lan = data.optBoolean("lan");
+        String profile = data.optString("profile", "android-mcp"); String id = data.optString("tunnelId", "");
+        if (port < 1024 || port > 65532) throw new IllegalArgumentException("Port must be 1024–65532.");
+        if (!profile.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) throw new IllegalArgumentException("Invalid profile name.");
+        if (!id.isEmpty() && !id.matches("tunnel_[0-9a-f]{32}")) throw new IllegalArgumentException("Tunnel ID must be tunnel_ followed by 32 lowercase hexadecimal characters.");
+        if ((state.running || BridgeService.live != null) && (port != state.port() || lan != state.lan())) throw new IllegalStateException("Stop the server before changing port or LAN access.");
+        String accent = data.optString("accent", "#3b82f6"); if (!accent.matches("#[0-9a-fA-F]{6}")) throw new IllegalArgumentException("Invalid accent color");
+        state.prefs.edit().putInt("port", port).putBoolean("lan", lan).putString("profile", profile).putString("tunnelId", id).putString("accent", accent).apply();
+    }
+    private final class Native {
+        @JavascriptInterface public String state() { return state.state().toString(); }
+        @JavascriptInterface public String tools() { return Tools.catalog().toString(); }
+        @JavascriptInterface public void act(String action, String json) {
+            main.post(() -> {
+                if (closed) return;
+                try { handle(action, new JSONObject(json == null ? "{}" : json)); }
+                catch (Throwable e) { message(String.valueOf(e.getMessage())); }
+            });
+        }
+    }
+    private void handle(String action, JSONObject data) throws Exception {
+        switch (action) {
+            case "save": save(data); message("Settings saved"); break;
+            case "start": save(data); service(BridgeService.START, null); break;
+            case "stop": stopService(new Intent(this, BridgeService.class)); break;
+            case "startTunnel": save(data); service(BridgeService.TUNNEL, data.getString("key")); break;
+            case "stopTunnel": if (BridgeService.live != null) service(BridgeService.STOP_TUNNEL, null); break;
+            case "shell": state.prefs.edit().putBoolean("shell", data.optBoolean("enabled")).apply(); message(data.optBoolean("enabled") ? "Shell commands enabled" : "Shell commands disabled"); break;
+            case "shizuku": state.priv.request(); break;
+            case "root": work.execute(() -> { try { message(state.priv.grantRoot() ? "Root granted for this session" : "Root was not granted"); } catch (Exception e) { message("Root unavailable: " + e.getMessage()); } }); break;
+            case "dropRoot": state.priv.root = false; message("Root session cleared"); break;
+            case "accessibility": startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); break;
+            case "notifications": startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); break;
+            case "battery": startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); break;
+            case "appSettings": startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); break;
+            case "folder": startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 20); break;
+            case "forgetFolder":
+                String tree = state.prefs.getString("tree", "");
+                if (!tree.isEmpty()) { try { getContentResolver().releasePersistableUriPermission(Uri.parse(tree), Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { } }
+                state.prefs.edit().remove("tree").apply(); message("Shared folder access removed"); break;
+            case "rotate": if (state.running || BridgeService.live != null) throw new IllegalStateException("Stop the server first."); state.rotate(); message("Connection token rotated"); break;
+            case "copyToken": copy(state.token()); break;
+            case "copyConfig":
+                String host = data.optString("host", "127.0.0.1");
+                if (!host.matches("[A-Za-z0-9.:-]{1,100}")) throw new IllegalArgumentException("Invalid host");
+                copy(Json.obj("mcpServers", Json.obj("android", Json.obj("url", "http://" + host + ":" + state.port() + "/mcp", "headers", Json.obj("Authorization", "Bearer " + state.token())))).toString(2)); break;
+            case "keys": open("https://platform.openai.com/api-keys"); break;
+            case "tunnels": open("https://platform.openai.com/settings/organization/tunnels"); break;
+            case "plugins": open("https://chatgpt.com"); break;
+            case "releases": open("https://gitlab.com/ltseverydayyou/android-mcp/-/releases"); break;
+            case "repo": open("https://gitlab.com/ltseverydayyou/android-mcp"); break;
+            case "shizukuInfo": open("https://shizuku.rikka.app/download/"); break;
+            case "selfTest": work.execute(this::selfTest); break;
+            default: throw new IllegalArgumentException("Unknown action");
+        }
+        main.removeCallbacks(poll); main.post(poll);
+    }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == 20 && result == RESULT_OK && data != null && data.getData() != null) {
+            try {
+                Uri uri = data.getData();
+                boolean read = (data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0;
+                boolean write = (data.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0;
+                if (read && write) getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                else if (read) getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                else if (write) getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                else throw new IllegalStateException("The folder provider granted no access.");
+                state.prefs.edit().putString("tree", uri.toString()).apply(); message("Shared folder connected");
+            } catch (Exception e) { message(String.valueOf(e.getMessage())); }
+        }
+    }
+    private void selfTest() {
+        HttpURLConnection conn = null;
+        try {
+            if (!state.running) throw new IllegalStateException("Start the server first.");
+            conn = (HttpURLConnection) new URL("http://127.0.0.1:" + state.port() + "/mcp").openConnection();
+            conn.setConnectTimeout(2000); conn.setReadTimeout(3000); conn.setRequestMethod("POST"); conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json"); conn.setRequestProperty("Authorization", "Bearer " + state.token());
+            byte[] msg = Json.obj("jsonrpc", "2.0", "id", 1, "method", "tools/list").toString().getBytes(StandardCharsets.UTF_8);
+            conn.setFixedLengthStreamingMode(msg.length); try (java.io.OutputStream out = conn.getOutputStream()) { out.write(msg); }
+            if (conn.getResponseCode() != 200) throw new IllegalStateException("MCP returned HTTP " + conn.getResponseCode());
+            String text; try (java.io.InputStream in = conn.getInputStream(); java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) { byte[] buf = new byte[4096]; int n; while ((n = in.read(buf)) != -1 && out.size() < 100000) out.write(buf, 0, n); text = out.toString("UTF-8"); }
+            int count = new JSONObject(text).getJSONObject("result").getJSONArray("tools").length();
+            String report = "MCP OK · " + count + " tools · Tunnel binary " + (TunnelClient.binary(this).isFile() ? "OK" : "missing") + " · Accessibility " + (ScreenService.live != null ? "enabled" : "off");
+            state.log(report); message(report);
+        } catch (Exception e) { message("Self-test: " + e.getMessage()); }
+        finally { if (conn != null) conn.disconnect(); }
+    }
+}
