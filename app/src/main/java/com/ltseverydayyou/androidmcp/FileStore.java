@@ -1,6 +1,9 @@
 package com.ltseverydayyou.androidmcp;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Environment;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.DocumentsContract;
@@ -18,6 +21,49 @@ final class FileStore {
     private final Context ctx;
     private final AppState state;
     FileStore(Context ctx) { this.ctx = ctx; state = AppState.get(ctx); }
+    static boolean allAccess(Context ctx) {
+        return Build.VERSION.SDK_INT >= 30 ? Environment.isExternalStorageManager()
+            : ctx.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+            && ctx.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+    static JSONObject access(Context ctx) {
+        AppState state = AppState.get(ctx);
+        return Json.obj("allFilesAccess", allAccess(ctx), "storagePath", Environment.getExternalStorageDirectory().getAbsolutePath(),
+            "privilegedFiles", state.prefs.getBoolean("privFiles", false), "fileBackend", state.prefs.getString("fileMode", "auto"),
+            "shizukuGranted", state.priv.ready(), "rootGranted", state.priv.root,
+            "roots", Json.obj("workspace", "Private app workspace", "shared", "Selected document-tree folder", "storage", "Shared storage; paths may be relative or absolute within storage", "filesystem", "Absolute Android paths, limited by the selected backend's actual permissions"),
+            "limits", "All-files permission does not grant other apps' private data. Shizuku has shell-level access; root and Android/SELinux policies determine protected-path access.");
+    }
+    JSONObject direct(String op, JSONObject args) throws Exception {
+        String root = args.optString("root", "storage");
+        if (!root.equals("storage") && !root.equals("filesystem")) throw new IllegalArgumentException("Use storage or filesystem for direct paths");
+        String base = root.equals("storage") ? Environment.getExternalStorageDirectory().getAbsolutePath() : null;
+        String path = args.optString("path", root.equals("filesystem") ? "/" : "");
+        String mode = args.optString("backend", "auto");
+        if (mode.equals("auto")) mode = state.prefs.getString("fileMode", "auto");
+        boolean enabled = state.prefs.getBoolean("privFiles", false);
+        if (!enabled && !mode.equals("app") && !mode.equals("auto")) throw new IllegalStateException("Enable privileged file access in the Files tab first");
+        if (mode.equals("auto")) mode = enabled && (state.priv.root || state.priv.ready()) && (root.equals("filesystem") || !allAccess(ctx)) ? state.priv.root ? "root" : "shizuku" : "app";
+        if (mode.equals("app") && !allAccess(ctx)) throw new IllegalStateException("Grant All files access in the Files tab, or enable a granted Shizuku/root file backend");
+        if (!mode.equals("app") && !enabled) throw new IllegalStateException("Enable privileged file access in the Files tab first");
+        JSONObject req = Json.obj("op", op, "base", base, "path", path, "limit", args.optInt("limit", op.equals("list") ? 100 : 64000), "offset", args.optInt("offset", 0), "base64", true, "overwrite", args.optBoolean("overwrite"));
+        if (op.equals("write")) {
+            byte[] data = args.optBoolean("base64") ? java.util.Base64.getMimeDecoder().decode(args.getString("content")) : args.getString("content").getBytes(StandardCharsets.UTF_8);
+            if (data.length > 262144) throw new IllegalArgumentException("File content exceeds 256 KiB");
+            req.put("content", java.util.Base64.getEncoder().encodeToString(data));
+        }
+        JSONObject result;
+        try { result = state.priv.files(req, mode); }
+        catch (java.io.IOException | SecurityException e) {
+            if (!mode.equals("app") || !enabled || !state.priv.root && !state.priv.ready() || !args.optString("backend", "auto").equals("auto")) throw e;
+            result = state.priv.files(req, state.priv.root ? "root" : "shizuku");
+        }
+        if (op.equals("read") && !args.optBoolean("base64")) {
+            result.put("content", new String(java.util.Base64.getDecoder().decode(result.getString("content")), StandardCharsets.UTF_8));
+            result.put("encoding", "utf8");
+        }
+        return result;
+    }
     private String[] parts(String path) {
         if (path.length() > 1500 || path.startsWith("/") || path.contains("\\") || path.indexOf('\0') >= 0) throw new IllegalArgumentException("Use a relative path.");
         String[] parts = path.isEmpty() ? new String[0] : path.split("/", -1);

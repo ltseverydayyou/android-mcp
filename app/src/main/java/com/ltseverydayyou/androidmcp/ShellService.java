@@ -9,4 +9,10 @@ public final class ShellService extends IShell.Stub {
         } catch (Exception e) { return Json.obj("error", String.valueOf(e.getMessage())).toString(); }
     }
     @Override public void destroy() { System.exit(0); }
+    @Override public String files(String request) {
+        try {
+            if (request == null || request.length() > 500000) throw new IllegalArgumentException("File request is too large");
+            return FileOps.execute(new org.json.JSONObject(request)).toString();
+        } catch (Throwable e) { return Json.obj("error", e.getClass().getSimpleName() + ": " + e.getMessage()).toString(); }
+    }
 }

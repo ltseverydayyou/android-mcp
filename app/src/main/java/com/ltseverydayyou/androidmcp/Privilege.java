@@ -15,6 +15,7 @@ import rikka.shizuku.Shizuku;
 final class Privilege {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Shizuku.UserServiceArgs args;
+    private final String apk;
     private volatile IShell shell;
     private volatile CountDownLatch latch;
     private volatile boolean binding;
@@ -27,6 +28,7 @@ final class Privilege {
         @Override public void onServiceDisconnected(ComponentName name) { shell = null; binding = false; }
     };
     Privilege(Context ctx) {
+        apk = ctx.getApplicationInfo().sourceDir;
         args = new Shizuku.UserServiceArgs(new ComponentName(ctx, ShellService.class))
             .daemon(false).processNameSuffix("shell").tag("android-mcp-shell").version(BuildConfig.VERSION_CODE);
     }
@@ -81,5 +83,22 @@ final class Privilege {
             catch (Throwable ignored) { }
             binding = false; shell = null;
         });
+    }
+    JSONObject files(JSONObject req, String mode) throws Exception {
+        if (mode.equals("auto")) mode = root ? "root" : ready() ? "shizuku" : "app";
+        JSONObject result;
+        if (mode.equals("shizuku")) result = new JSONObject(bind().files(req.toString()));
+        else if (mode.equals("root")) {
+            if (!root) throw new IllegalStateException("Request root in the app first");
+            String cmd = "CLASSPATH='" + apk.replace("'", "'\\''") + "' /system/bin/app_process /system/bin com.ltseverydayyou.androidmcp.FileWorker";
+            JSONObject run = new JSONObject(ShellProc.run(new String[]{"su", "-c", cmd}, 30000, 750000, req.toString()));
+            if (run.optBoolean("timedOut") || run.optInt("exitCode", -1) != 0) throw new IllegalStateException("Root file service failed or timed out");
+            String text = run.optString("output").trim(); int pos = text.lastIndexOf("\n{");
+            if (pos >= 0) text = text.substring(pos + 1);
+            result = new JSONObject(text);
+        } else if (mode.equals("app")) result = FileOps.execute(req);
+        else throw new IllegalArgumentException("Invalid file backend");
+        if (result.has("error")) throw new IllegalStateException(result.getString("error"));
+        result.put("backend", mode); return result;
     }
 }

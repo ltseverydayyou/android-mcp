@@ -1,6 +1,6 @@
 # Android MCP
 
-A native Android MCP server by Vyperia. Uses the shared dark interface from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge), with a responsive sidebar, cards, console and working accent colors.
+A native Android MCP server by Vyperia. Version 1.0.1 adds full shared-storage access and visible Accessibility settings shortcuts. Uses the shared dark interface from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge), with a responsive sidebar, cards, console and working accent colors.
 
 [Download the APK](https://gitlab.com/ltseverydayyou/android-mcp/-/releases) · [Source](https://gitlab.com/ltseverydayyou/android-mcp)
 
@@ -10,6 +10,21 @@ A native Android MCP server by Vyperia. Uses the shared dark interface from [Rob
 - No PC, Termux, root, or Shizuku required for the basic server.
 - Enable Accessibility for screen inspection, gestures, navigation and text entry. Accessibility screenshots need Android 11 or newer. Android's secure-screen restrictions still apply.
 - Shizuku and root are separate optional command backends. Start and authorize Shizuku, or request root in the app. Enable the shell tool separately.
+
+## Full file access
+
+Open **Files → Grant all files access**, then enable Android's permission for Android MCP. This uses Android's special all-files settings page and does not ask the document picker to select the storage root. There are also Accessibility settings buttons on the **Server**, **Setup**, and **Files** pages.
+
+| File root | Paths and permissions |
+| --- | --- |
+| `workspace` | App-private workspace; relative paths |
+| `shared` | An optional folder selected with Android's document picker; relative paths |
+| `storage` | Shared storage such as Downloads, DCIM, Documents and the storage root; relative or absolute paths |
+| `filesystem` | Absolute paths such as `/storage/emulated/0`, `/data`, or `/system`; access depends on the selected backend |
+
+For privileged paths, grant Shizuku or root, then enable **Files → Enable privileged file access** and choose a backend. `auto` uses ordinary Android permissions for shared storage where available, and a granted root/Shizuku backend for other paths or access failures. File tools also accept `backend: "app"`, `"shizuku"`, `"root"`, or `"auto"`. Structured file operations do not need the arbitrary-shell toggle.
+
+All-files permission does not grant access to other apps' private data, and some `Android/data` locations remain restricted. Shizuku runs with shell permissions, while root can reach more protected locations subject to Android and SELinux restrictions. Call `get_file_access` to inspect actual grants and roots. Reconnect the ChatGPT plugin after updating to refresh its tool schemas.
 
 ## Connect with ChatGPT
 
@@ -41,7 +56,7 @@ The server supports MCP protocol versions `2024-11-05`, `2025-03-26`, `2025-06-1
 
 | Tool | Capability |
 | --- | --- |
-| `get_capabilities` | Current permission and backend availability |
+| `get_capabilities`, `get_file_access` | Current permission, storage roots and backend availability |
 | `get_device_info` | Model, Android version, display, battery, memory, storage and network |
 | `inspect_screen` | Visible accessibility nodes with immediate-use node IDs |
 | `take_screenshot` | JPEG image content from the display |
@@ -50,7 +65,7 @@ The server supports MCP protocol versions `2024-11-05`, `2025-03-26`, `2025-06-1
 | `global_action` | Back, home, recents, notification shade, quick settings, lock and power dialog |
 | `list_apps`, `launch_app` | Find and open installed apps |
 | `open_url` | Open an HTTP or HTTPS URL |
-| `list_files`, `read_file`, `write_file` | Workspace or owner-selected shared folder access |
+| `list_files`, `read_file`, `write_file` | Workspace, selected folder, full shared storage, or absolute filesystem paths |
 | `make_directory`, `delete_file` | Make folders and remove individual files |
 | `import_chatgpt_file` | Download complete OpenAI attachment URLs into the workspace |
 | `run_shell` | App, Shizuku UserService, root, or automatic backend |
@@ -61,7 +76,7 @@ The server supports MCP protocol versions `2024-11-05`, `2025-03-26`, `2025-06-1
 
 Tools return permission errors when optional access is unavailable. App launching can be restricted by Android background-activity rules; Accessibility or opening Android MCP may be needed. Password field text is omitted from accessibility snapshots. Notification text can contain personal information; grant that permission only when wanted.
 
-Regular file reads and writes are limited to 256 KiB. Attachment imports support 20 MiB and accept only HTTPS OpenAI attachment hosts, including validated redirect destinations. File paths stay under the workspace or the Android document-tree grant. Directory deletion is not implemented. Shell commands time out after at most 30 seconds and return at most 64000 bytes. Shizuku uses `bindUserService`, not deprecated `newProcess`.
+Regular file reads and writes are limited to 256 KiB. Attachment imports support 20 MiB and accept only HTTPS OpenAI attachment hosts, including validated redirect destinations. Workspace and selected-folder paths stay within their respective roots; direct storage paths require all-files permission or an enabled granted privileged backend. Absolute filesystem paths use the selected backend’s actual Android permissions. Directory deletion is not implemented. Shell commands time out after at most 30 seconds and return at most 64000 bytes. Shizuku uses `bindUserService`, not deprecated `newProcess`.
 
 The persistent **Stop all** notification action stops listeners, tunnel processes and the active privileged session. The app does not auto-start at boot. Root grants are not retained across service sessions. Android accessibility and notification permissions can be revoked from system settings at any time.
 
@@ -80,7 +95,7 @@ For a signed release, set `ANDROID_KEYSTORE` to the private keystore path, `ANDR
 python3 scripts/build-release.py
 ```
 
-The output is `release/AndroidMcp-v1.0.0.apk` with `SHA256SUMS`. Never commit signing keys or passwords. Keep the same private signing key for future APK updates.
+The output is `release/AndroidMcp-v1.0.1.apk` with `SHA256SUMS`. Never commit signing keys or passwords. Keep the same private signing key for future APK updates.
 
 GitLab CI verifies regular commits. A manually triggered pipeline with `PUBLISH_RELEASE=1` builds, verifies, signs, uploads to the generic package registry and creates a GitLab release. Supply the signing keystore as `ANDROID_KEYSTORE_B64` and both passwords as private CI variables. Prefer masked, hidden and protected project variables. The release job uses GitLab's job token for package upload and release publishing.
 

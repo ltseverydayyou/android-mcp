@@ -44,6 +44,7 @@ final class Tools implements McpServer.Backend {
     static JSONArray catalog() {
         JSONArray out = new JSONArray();
         add(out, "get_capabilities", "Read current Android permissions and actual Accessibility, Shizuku, root, shell, notification and folder availability. Start here.", true, Json.obj());
+        add(out, "get_file_access", "Report full-storage permission, storage path, file backends and root names. All-files access is granted in the app Files tab. Other apps private data needs sufficient root permissions, not merely Shizuku.", true, Json.obj());
         add(out, "get_device_info", "Read device model, Android version, display, battery, memory, storage and network transport.", true, Json.obj());
         add(out, "inspect_screen", "Read a bounded accessibility tree of visible screen elements. Password text is omitted. Node IDs change as the screen changes. Requires Accessibility.", true, Json.obj("limit", INT));
         add(out, "take_screenshot", "Capture the current display as a JPEG image. Requires Accessibility and Android 11+. Android blocks secure content.", true, Json.obj("width", INT, "quality", INT));
@@ -54,11 +55,11 @@ final class Tools implements McpServer.Backend {
         add(out, "list_apps", "List installed apps with pagination and optional name/package search. Limit 200.", true, Json.obj("query", STR, "offset", INT, "limit", INT, "system", BOOL));
         add(out, "launch_app", "Open the launcher activity of an installed Android package.", false, Json.obj("package", STR), "package");
         add(out, "open_url", "Open an http or https URL in an Android app/browser.", false, Json.obj("url", STR), "url");
-        add(out, "list_files", "List workspace files or files in the shared folder selected by the owner. root is workspace or shared, path is relative.", true, Json.obj("root", choice("workspace", "shared"), "path", STR, "limit", INT));
-        add(out, "read_file", "Read up to 256 KiB as UTF-8 or base64 from the workspace or selected shared folder. Reports truncation.", true, Json.obj("root", choice("workspace", "shared"), "path", STR, "limit", INT, "base64", BOOL), "path");
-        add(out, "write_file", "Write up to 256 KiB to the workspace or selected shared folder. Existing files require overwrite=true. Set base64=true for binary data.", false, Json.obj("root", choice("workspace", "shared"), "path", STR, "content", Json.obj("type", "string", "maxLength", 350000), "base64", BOOL, "overwrite", BOOL), "path", "content");
-        add(out, "make_directory", "Create a folder under workspace or the owner-selected shared folder.", false, Json.obj("root", choice("workspace", "shared"), "path", STR), "path");
-        add(out, "delete_file", "Delete exactly one file in the workspace or selected shared folder. Directory deletion is not supported.", false, Json.obj("root", choice("workspace", "shared"), "path", STR), "path");
+        add(out, "list_files", "List files from workspace, selected shared folder, full storage, or filesystem. storage accepts relative paths; filesystem uses absolute paths. Optional backend: auto, app, shizuku, root. storage/filesystem support offset pagination. Call get_file_access first.", true, Json.obj("root", choice("workspace", "shared", "storage", "filesystem"), "backend", choice("auto", "app", "shizuku", "root"), "path", STR, "limit", INT, "offset", INT));
+        add(out, "read_file", "Read up to 256 KiB as UTF-8 or base64 from workspace, shared, storage, or filesystem. Supports app, Shizuku and root backends. Reports truncation.", true, Json.obj("root", choice("workspace", "shared", "storage", "filesystem"), "backend", choice("auto", "app", "shizuku", "root"), "path", STR, "limit", INT, "base64", BOOL), "path");
+        add(out, "write_file", "Write up to 256 KiB to workspace, shared, storage, or filesystem using the selected backend. Existing files require overwrite=true. Set base64=true for binary data.", false, Json.obj("root", choice("workspace", "shared", "storage", "filesystem"), "backend", choice("auto", "app", "shizuku", "root"), "path", STR, "content", Json.obj("type", "string", "maxLength", 350000), "base64", BOOL, "overwrite", BOOL), "path", "content");
+        add(out, "make_directory", "Create a folder under workspace, shared, storage, or an absolute filesystem path. Supports app, Shizuku and root backends.", false, Json.obj("root", choice("workspace", "shared", "storage", "filesystem"), "backend", choice("auto", "app", "shizuku", "root"), "path", STR), "path");
+        add(out, "delete_file", "Delete exactly one file in workspace, shared, storage, or filesystem using the selected backend. Directory deletion is not supported.", false, Json.obj("root", choice("workspace", "shared", "storage", "filesystem"), "backend", choice("auto", "app", "shizuku", "root"), "path", STR), "path");
         add(out, "import_chatgpt_file", "Download a ChatGPT attachment's full HTTPS download URL into the workspace, up to 20 MiB. Only OpenAI attachment hosts are accepted. Ask for the injected file's download URL, never a sandbox pathname.", false, Json.obj("url", STR, "name", STR, "overwrite", BOOL), "url", "name");
         add(out, "run_shell", "Run a bounded shell command in app, shizuku, root, or auto mode. Requires the app owner's shell toggle. Shizuku/root must be granted in the app. Commands are passed to sh -c; timeout max 30 seconds, output max 64000 bytes. Never use to evade consent or read credentials.", false, Json.obj("command", STR, "mode", choice("auto", "app", "shizuku", "root"), "timeout", INT, "limit", INT), "command");
         add(out, "get_notifications", "Read current notifications only after the owner enables notification access. Notification text may contain private data.", true, Json.obj("limit", INT));
@@ -119,13 +120,21 @@ final class Tools implements McpServer.Backend {
         state.calls++; state.log("Tool: " + name);
         Object value;
         String root = str(a, "root", "workspace"); String path = str(a, "path", "");
+        if ((root.equals("storage") || root.equals("filesystem")) && (name.equals("list_files") || name.equals("read_file") || name.equals("write_file") || name.equals("make_directory") || name.equals("delete_file"))) {
+            String op = name.equals("list_files") ? "list" : name.equals("read_file") ? "read" : name.equals("write_file") ? "write" : name.equals("make_directory") ? "mkdir" : "delete";
+            if (a.has("limit")) num(a, "limit", 100, 1, op.equals("list") ? 300 : 262144);
+            if (a.has("offset")) num(a, "offset", 0, 0, 1000000);
+            JSONObject result = files.direct(op, a);
+            return Json.obj("content", Json.arr(Json.obj("type", "text", "text", result.toString())), "structuredContent", result);
+        }
         switch (name) {
             case "get_capabilities": value = Json.obj("android", Build.VERSION.RELEASE, "sdk", Build.VERSION.SDK_INT,
                 "accessibility", ScreenService.live != null, "screenshots", ScreenService.live != null && Build.VERSION.SDK_INT >= 30,
                 "shizukuRunning", state.priv.available(), "shizukuGranted", state.priv.ready(), "rootGranted", state.priv.root,
                 "shellEnabled", state.prefs.getBoolean("shell", false), "notificationAccess", NoticeService.live != null,
-                "sharedFolder", !state.prefs.getString("tree", "").isEmpty(), "fileRoots", Json.arr("workspace", "shared"),
+                "sharedFolder", !state.prefs.getString("tree", "").isEmpty(), "fileRoots", Json.arr("workspace", "shared", "storage", "filesystem"), "fileAccess", FileStore.access(ctx),
                 "directAuth", "Bearer token from Android MCP app", "tunnel", state.tunnel); break;
+            case "get_file_access": value = FileStore.access(ctx); break;
             case "get_device_info": value = device(); break;
             case "inspect_screen": value = screen().snapshot(num(a, "limit", 180, 1, 500)); break;
             case "take_screenshot": return Json.obj("content", Json.arr(screen().screenshot(num(a, "width", 1080, 240, 1920), num(a, "quality", 78, 30, 95))));

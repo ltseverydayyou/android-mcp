@@ -21,7 +21,7 @@ wrapper = "gradlew.bat" if os.name == "nt" else "./gradlew"
 subprocess.run([wrapper, "--no-daemon", ":app:testDebugUnitTest", ":app:lintRelease", ":app:assembleRelease"], env=env, check=True)
 release = root / "release"
 release.mkdir(exist_ok=True)
-target = release / "AndroidMcp-v1.0.0.apk"
+target = release / "AndroidMcp-v1.0.1.apk"
 shutil.copyfile(root / "app/build/outputs/apk/release/app-release.apk", target)
 sdk = pathlib.Path(env["ANDROID_HOME"])
 signer = sdk / "build-tools/35.0.0" / ("apksigner.bat" if os.name == "nt" else "apksigner")

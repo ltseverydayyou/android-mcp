@@ -61,6 +61,7 @@ final class AppState {
             "notifications", NoticeService.live != null, "shizuku", priv.ready(),
             "shizukuRunning", priv.available(), "root", priv.root,
             "shell", prefs.getBoolean("shell", false), "files", prefs.getString("tree", "").length() > 0,
+            "allFiles", FileStore.allAccess(ctx), "privFiles", prefs.getBoolean("privFiles", false), "fileMode", prefs.getString("fileMode", "auto"),
             "profile", prefs.getString("profile", "android-mcp"), "tunnelId", prefs.getString("tunnelId", ""),
             "accent", prefs.getString("accent", "#3b82f6"), "error", error,
             "tools", Tools.catalog().length(), "logs", logs());

@@ -126,10 +126,21 @@ public final class MainActivity extends Activity {
             case "startTunnel": save(data); service(BridgeService.TUNNEL, data.getString("key")); break;
             case "stopTunnel": if (BridgeService.live != null) service(BridgeService.STOP_TUNNEL, null); break;
             case "shell": state.prefs.edit().putBoolean("shell", data.optBoolean("enabled")).apply(); message(data.optBoolean("enabled") ? "Shell commands enabled" : "Shell commands disabled"); break;
+            case "privFiles": state.prefs.edit().putBoolean("privFiles", data.optBoolean("enabled")).apply(); break;
+            case "fileMode":
+                String mode = data.optString("mode", "auto");
+                if (!mode.matches("auto|app|shizuku|root")) throw new IllegalArgumentException("Invalid file backend");
+                state.prefs.edit().putString("fileMode", mode).apply(); break;
+            case "allFiles":
+                if (Build.VERSION.SDK_INT >= 30) {
+                    try { startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); }
+                    catch (android.content.ActivityNotFoundException e) { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
+                } else requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, 11);
+                break;
             case "shizuku": state.priv.request(); break;
             case "root": work.execute(() -> { try { message(state.priv.grantRoot() ? "Root granted for this session" : "Root was not granted"); } catch (Exception e) { message("Root unavailable: " + e.getMessage()); } }); break;
             case "dropRoot": state.priv.root = false; message("Root session cleared"); break;
-            case "accessibility": startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); break;
+            case "accessibility": openAccessibility(); break;
             case "notifications": startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); break;
             case "battery": startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); break;
             case "appSettings": startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); break;
@@ -154,6 +165,13 @@ public final class MainActivity extends Activity {
             default: throw new IllegalArgumentException("Unknown action");
         }
         main.removeCallbacks(poll); main.post(poll);
+    }
+    private void openAccessibility() {
+        android.content.ComponentName component = new android.content.ComponentName(this, ScreenService.class);
+        Intent list = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+        Bundle extras = new Bundle(); extras.putString(":settings:fragment_args_key", component.flattenToString());
+        list.putExtra(":settings:fragment_args_key", component.flattenToString()).putExtra(":settings:show_fragment_args", extras);
+        startActivity(list);
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
