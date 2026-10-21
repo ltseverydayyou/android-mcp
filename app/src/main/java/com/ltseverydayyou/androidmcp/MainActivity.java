@@ -13,6 +13,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.widget.FrameLayout;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -46,6 +50,8 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved); state = AppState.get(this);
         web = new WebView(this); web.setBackgroundColor(Color.rgb(10, 10, 10));
+        web.setSaveEnabled(false);
+        web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         WebSettings opts = web.getSettings(); opts.setJavaScriptEnabled(true); opts.setDomStorageEnabled(false);
         opts.setAllowFileAccess(false); opts.setAllowContentAccess(false); opts.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         opts.setSupportMultipleWindows(false); opts.setJavaScriptCanOpenWindowsAutomatically(false);
@@ -68,13 +74,26 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView view, String url) { if (!closed) { main.removeCallbacks(poll); main.post(poll); } }
         });
-        web.addJavascriptInterface(new Native(), "AndroidMcp"); setContentView(web);
-        if (Build.VERSION.SDK_INT >= 35) {
-            web.setOnApplyWindowInsetsListener((view, insets) -> {
-                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom); return insets;
+        web.addJavascriptInterface(new Native(), "AndroidMcp");
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(10, 10, 10));
+        root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                int bars = WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout();
+                int types = bars | WindowInsets.Type.ime();
+                android.graphics.Insets safe = insets.getInsets(types);
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return new WindowInsets.Builder(insets).setInsets(types, android.graphics.Insets.NONE)
+                    .setInsetsIgnoringVisibility(bars, android.graphics.Insets.NONE).setDisplayCutout(null).build();
             });
+            WindowInsetsController control = getWindow().getInsetsController();
+            if (control != null) control.setSystemBarsAppearance(0,
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
         }
+        setContentView(root);
+        root.requestApplyInsets();
         web.loadUrl(ORIGIN + "/index.html");
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 10);
     }
@@ -114,7 +133,7 @@ public final class MainActivity extends Activity {
             main.post(() -> {
                 if (closed) return;
                 try { handle(action, new JSONObject(json == null ? "{}" : json)); }
-                catch (Throwable e) { message(String.valueOf(e.getMessage())); }
+                catch (Throwable e) { message(String.valueOf(e.getMessage())); if ("startTunnel".equals(action) || "saveRuntimeKey".equals(action)) finishKey(false); }
             });
         }
     }
@@ -123,7 +142,11 @@ public final class MainActivity extends Activity {
             case "save": save(data); message("Settings saved"); break;
             case "start": save(data); service(BridgeService.START, null); break;
             case "stop": stopService(new Intent(this, BridgeService.class)); break;
-            case "startTunnel": save(data); service(BridgeService.TUNNEL, data.getString("key")); break;
+            case "startTunnel":
+                save(data);
+                if (state.prefs.getString("tunnelId", "").isEmpty()) throw new IllegalArgumentException("Paste your tunnel ID first.");
+                keyAction(data, true); return;
+            case "saveRuntimeKey": keyAction(data, false); return;
             case "stopTunnel": if (BridgeService.live != null) service(BridgeService.STOP_TUNNEL, null); break;
             case "shell": state.prefs.edit().putBoolean("shell", data.optBoolean("enabled")).apply(); message(data.optBoolean("enabled") ? "Shell commands enabled" : "Shell commands disabled"); break;
             case "privFiles": state.prefs.edit().putBoolean("privFiles", data.optBoolean("enabled")).apply(); break;
@@ -164,6 +187,34 @@ public final class MainActivity extends Activity {
             case "selfTest": work.execute(this::selfTest); break;
             default: throw new IllegalArgumentException("Unknown action");
         }
+        main.removeCallbacks(poll); main.post(poll);
+    }
+    private void keyAction(JSONObject data, boolean connect) {
+        work.execute(() -> {
+            try {
+                if (connect) {
+                    String key = state.keys.resolve(data.optString("key", ""));
+                    state.keys.remember(key);
+                    main.post(() -> {
+                        if (closed) return;
+                        try { service(BridgeService.TUNNEL, key); finishKey(true); }
+                        catch (Exception e) { message("Couldn't start the tunnel. Please try again."); finishKey(false); }
+                    });
+                } else {
+                    state.keys.configure(data.optBoolean("enabled"), data.optString("key", ""));
+                    message(!state.keys.enabled() ? "Saved runtime key removed" : state.keys.saved() ? "Runtime key saved on this phone" : "Your key will be saved when you connect");
+                    main.post(() -> finishKey(false));
+                }
+            } catch (Exception e) {
+                message(connect && e instanceof IllegalArgumentException ? e.getMessage()
+                    : connect && e instanceof IllegalStateException ? e.getMessage() : "Couldn't save the runtime key. Please try again.");
+                main.post(() -> finishKey(false));
+            }
+        });
+    }
+    private void finishKey(boolean accepted) {
+        if (closed) return;
+        web.evaluateJavascript("window.keyActionDone&&keyActionDone(" + accepted + ");", null);
         main.removeCallbacks(poll); main.post(poll);
     }
     private void openAccessibility() {

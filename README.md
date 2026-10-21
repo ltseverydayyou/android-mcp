@@ -1,6 +1,6 @@
 # Android MCP
 
-A native Android MCP server by Vyperia. Version 1.0.1 adds full shared-storage access and visible Accessibility settings shortcuts. Uses the shared dark interface from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge), with a responsive sidebar, cards, console and working accent colors.
+A native Android MCP server by Vyperia. Version 1.0.2 adds optional encrypted runtime-key saving, fixes the status-bar overlap, and improves the phone layout. Uses the shared dark interface from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge), with a responsive sidebar, cards, console and working accent colors.
 
 [Download the APK](https://gitlab.com/ltseverydayyou/android-mcp/-/releases) · [Source](https://gitlab.com/ltseverydayyou/android-mcp)
 
@@ -34,7 +34,9 @@ All-files permission does not grant access to other apps' private data, and some
 4. Wait for **Connected**. Readiness is checked against the official tunnel client's `/readyz` endpoint.
 5. In ChatGPT, create a custom MCP plugin using **Tunnel**, select that same tunnel, and use **No Auth**. Review the capabilities and connect it.
 
-The runtime key stays in the running process and is never written to app settings, backups, or logs. Paste it again after stopping. The tunnel retries dropped connections with bounded backoff while the service is active. OEM battery cleaners can still stop the app; allow unrestricted battery use and keep its foreground notification enabled.
+**Save runtime key on this phone** is off by default. With saving off, the runtime key stays in memory for the running connection and you paste it again after stopping. Turn saving on in the Tunnel tab to keep an AES-GCM encrypted copy protected by Android Keystore. The interface only reports whether a key is saved; it never receives the saved plaintext. You can then reconnect with the key field empty. Pasting a new key replaces the saved one when connecting. Switching saving off removes the saved copy without stopping an existing connection. App backups are disabled and runtime keys are excluded from logs.
+
+The tunnel retries dropped connections with bounded backoff while the service is active. OEM battery cleaners can still stop the app; allow unrestricted battery use and keep its foreground notification enabled.
 
 The APK bundles the official [OpenAI tunnel-client 0.0.12](https://github.com/openai/tunnel-client/releases/tag/v0.0.12), verified against a pinned SHA-256 digest. Its Android DNS proxy and system CA export are adapted from Roblox MCP Bridge. TLS verification stays enabled.
 
@@ -95,13 +97,13 @@ For a signed release, set `ANDROID_KEYSTORE` to the private keystore path, `ANDR
 python3 scripts/build-release.py
 ```
 
-The output is `release/AndroidMcp-v1.0.1.apk` with `SHA256SUMS`. Never commit signing keys or passwords. Keep the same private signing key for future APK updates.
+The output is `release/AndroidMcp-v1.0.2.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Never commit signing keys or passwords. Keep the same private signing key for future APK updates.
 
 GitLab CI verifies regular commits. A manually triggered pipeline with `PUBLISH_RELEASE=1` builds, verifies, signs, uploads to the generic package registry and creates a GitLab release. Supply the signing keystore as `ANDROID_KEYSTORE_B64` and both passwords as private CI variables. Prefer masked, hidden and protected project variables. The release job uses GitLab's job token for package upload and release publishing.
 
 ## Validation
 
-Protocol tests cover authentication, denied browser origins, initialization/version negotiation, malformed calls, notification handling, tool errors, string request IDs and loopback-only tunnel binding. Android lint and release signature verification are part of the release build. UI layout is checked at small phone and desktop widths. A physical device is still needed to validate the OEM-specific Accessibility, Shizuku, root and battery permission flows and an actual account's tunnel connection.
+Protocol tests cover authentication, denied browser origins, initialization/version negotiation, malformed calls, notification handling, tool errors, string request IDs and loopback-only tunnel binding. Runtime-key tests cover the default-off setting, encrypted restoration, replacement, deletion, fresh encryption nonces, tamper rejection and an unavailable device key. Android lint and release signature verification are part of the release build. UI layout is checked at small phone and desktop widths. A physical device is still needed to validate the OEM-specific Accessibility, Shizuku, root and battery permission flows and an actual account's tunnel connection.
 
 ## References and attribution
 
