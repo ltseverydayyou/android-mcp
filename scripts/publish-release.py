@@ -24,6 +24,8 @@ for name in [f"AndroidMcp-v{version}.apk", "SHA256SUMS"]:
 links = [{"name": "Android MCP APK · ARM64", "url": f"{package}/AndroidMcp-v{version}.apk", "direct_asset_path": f"/AndroidMcp-v{version}.apk", "link_type": "package"}, {"name": "SHA-256 checksums", "url": f"{package}/SHA256SUMS", "direct_asset_path": "/SHA256SUMS", "link_type": "other"}]
 description = """Saved runtime keys and a more comfortable phone layout.
 
+**New signing key:** Uninstall v1.0.0 or v1.0.1 before installing this release. Android cannot update those versions in place. Uninstalling removes app settings, saved keys and the private workspace; copy anything you need first, then re-enable the required permissions after installation.
+
 - Optional Save runtime key on this phone switch, off by default.
 - Saved keys are encrypted using Android Keystore. Switching saving off deletes the saved copy.
 - Reconnect using the saved key without exposing it in the interface or operation logs.
