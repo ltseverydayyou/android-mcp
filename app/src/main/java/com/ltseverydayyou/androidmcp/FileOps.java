@@ -8,22 +8,37 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Base64;
+import java.util.ArrayList;
 
 final class FileOps {
+    private static File real(File file) throws Exception {
+        Path path = file.toPath().toAbsolutePath().normalize();
+        Path parent = path;
+        ArrayList<Path> tail = new ArrayList<>();
+        while (parent != null && !Files.exists(parent, LinkOption.NOFOLLOW_LINKS)) {
+            tail.add(parent.getFileName());
+            parent = parent.getParent();
+        }
+        if (parent == null) return file.getCanonicalFile();
+        Path resolved = parent.toRealPath();
+        for (int i = tail.size() - 1; i >= 0; i--) resolved = resolved.resolve(tail.get(i));
+        return resolved.toFile().getCanonicalFile();
+    }
     static File resolve(String base, String path) throws Exception {
         if (path == null || path.length() > 4096 || path.indexOf('\0') >= 0) throw new IllegalArgumentException("Invalid file path");
-        File file;
+        File input = new File(path);
+        boolean absolute = input.isAbsolute() || path.startsWith("/");
         if (base == null) {
-            if (!path.startsWith("/")) throw new IllegalArgumentException("filesystem paths must be absolute, for example /storage/emulated/0");
-            file = new File(path).getCanonicalFile();
-        } else {
-            File root = new File(base).getCanonicalFile();
-            file = (path.startsWith("/") ? new File(path) : new File(root, path)).getCanonicalFile();
-            if (!file.equals(root) && !file.getPath().startsWith(root.getPath() + File.separator)) throw new IllegalArgumentException("Path is outside shared storage. Use root=filesystem for another location.");
+            if (!absolute) throw new IllegalArgumentException("filesystem paths must be absolute, for example /storage/emulated/0");
+            return real(input);
         }
+        File root = real(new File(base));
+        File file = real(absolute ? input : new File(root, path));
+        if (!file.equals(root) && !file.getPath().startsWith(root.getPath() + File.separator)) throw new IllegalArgumentException("Path is outside shared storage. Use root=filesystem for another location.");
         return file;
     }
     static JSONObject execute(JSONObject req) throws Exception {
@@ -32,9 +47,10 @@ final class FileOps {
         File file = resolve(base, path);
         String op = req.getString("op");
         if (op.equals("delete")) {
-            File raw = path.startsWith("/") ? new File(path) : new File(base, path);
+            File input = new File(path);
+            File raw = input.isAbsolute() || path.startsWith("/") ? input : new File(base, path);
             File parent = raw.getAbsoluteFile().getParentFile();
-            if (parent != null) file = new File(parent.getCanonicalFile(), raw.getName());
+            if (parent != null) file = new File(real(parent), raw.getName());
         }
         int limit = Math.max(1, Math.min(req.optInt("limit", 64000), 262144));
         if (op.equals("list")) {
@@ -66,7 +82,7 @@ final class FileOps {
             boolean b64 = req.optBoolean("base64");
             return Json.obj("path", file.getPath(), "truncated", cut, "encoding", b64 ? "base64" : "utf8", "content", b64 ? Base64.getEncoder().encodeToString(data) : new String(data, StandardCharsets.UTF_8));
         }
-        if (file.getParentFile() == null || base != null && file.equals(new File(base).getCanonicalFile())) throw new IllegalArgumentException("Cannot replace or delete a storage root");
+        if (file.getParentFile() == null || base != null && file.equals(real(new File(base)))) throw new IllegalArgumentException("Cannot replace or delete a storage root");
         if (op.equals("mkdir")) {
             Files.createDirectories(file.toPath()); return Json.obj("path", file.getPath(), "success", true);
         }
