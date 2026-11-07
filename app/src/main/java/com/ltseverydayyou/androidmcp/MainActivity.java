@@ -166,6 +166,21 @@ public final class MainActivity extends Activity {
             case "termuxSetup": copy(TermuxBridge.setup()); break;
             case "termuxApiSetup": copy("pkg install termux-api"); break;
             case "termuxInfo": open("https://wiki.termux.com/wiki/Termux:API"); break;
+            case "termuxApiOpen":
+                if (!state.termux.status().optBoolean("apiInstalled")) throw new IllegalStateException("Install the Termux:API companion app from the same source as Termux first.");
+                Intent api = getPackageManager().getLaunchIntentForPackage("com.termux.api");
+                if (api == null) api = new Intent().setClassName("com.termux.api", "com.termux.api.activities.TermuxAPIMainActivity");
+                startActivity(api); break;
+            case "termuxApiSettings":
+                if (!state.termux.status().optBoolean("apiInstalled")) throw new IllegalStateException("Install the Termux:API companion app first.");
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:com.termux.api"))); break;
+            case "termuxApiTest": work.execute(() -> {
+                try {
+                    JSONObject result = state.termux.api(Json.obj("command", "termux-battery-status", "timeout", 5000));
+                    if (result.optString("status").equals("completed") && new JSONObject(result.optString("stdout")).has("percentage")) message("Termux:API connected · Battery status received");
+                    else message(result.optString("message", "Termux:API did not return battery status. Run pkg install termux-api, open the companion app and check its permissions."));
+                } catch (Exception e) { message(String.valueOf(e.getMessage())); }
+            }); break;
             case "termuxTest": work.execute(() -> {
                 try {
                     JSONObject result = state.termux.run(Json.obj("command", "printf 'Android MCP Termux OK\\n'; command -v termux-battery-status || true", "timeout", 5000));

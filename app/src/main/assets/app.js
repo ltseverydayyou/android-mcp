@@ -152,7 +152,10 @@ function renderState(s){
  $('termuxBadge').textContent=!term.installed?'NOT INSTALLED':term.canRequestCommands?'SETUP READY':'SETUP NEEDED';
  $('termuxBadge').classList.toggle('good',!!term.canRequestCommands);
  $('termuxState').textContent=!term.installed?'Install and open Termux to get started.':'Termux '+term.version+' · '+(term.permissionGranted?'Command permission granted':'Command permission needed');
- $('termuxApiState').textContent=term.apiInstalled?'Termux:API '+term.apiVersion+' installed. Check that the termux-api package is installed in Termux.':'Termux:API is optional. Install its companion app from the same source as Termux, then install the termux-api package.';
+ $('termuxApiState').textContent=!term.apiInstalled?'Companion app not installed. Both the app and the terminal package below are needed.':term.apiSignaturesMatch===false?'The Termux builds do not match. Install the companion from the same source as your existing Termux app.':'Termux:API '+term.apiVersion+' installed. Tap Test API to check the terminal package and connection.';
+ document.querySelector('[data-action="termuxApiOpen"]').disabled=!term.apiInstalled;
+ document.querySelector('[data-action="termuxApiSettings"]').disabled=!term.apiInstalled;
+ document.querySelector('[data-action="termuxApiTest"]').disabled=!term.canRequestCommands||!term.apiInstalled||term.apiSignaturesMatch===false;
  document.querySelector('[data-action="termuxGrant"]').disabled=!term.installed||!!term.permissionGranted;
  document.querySelector('[data-action="termuxOpen"]').disabled=!term.installed;
  document.querySelector('[data-action="termuxTest"]').disabled=!term.canRequestCommands;

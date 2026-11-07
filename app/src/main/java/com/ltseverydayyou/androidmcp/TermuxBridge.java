@@ -32,11 +32,17 @@ final class TermuxBridge {
         catch (PackageManager.NameNotFoundException e) { return null; }
     }
     boolean granted() { return ctx.checkSelfPermission(PERM) == PackageManager.PERMISSION_GRANTED; }
+    private boolean apiMatches() { return ctx.getPackageManager().checkSignatures(PKG, "com.termux.api") == PackageManager.SIGNATURE_MATCH; }
     JSONObject status() {
         jobs.prune();
         String ver = version(PKG); String api = version("com.termux.api");
         boolean enabled = state.prefs.getBoolean("termux", false);
         return Json.obj("installed", ver != null, "version", ver, "apiInstalled", api != null, "apiVersion", api,
+            "apiSignaturesMatch", ver != null && api != null ? apiMatches() : null,
+            "apiRequirements", Json.arr("Install Termux and Termux:API from the same source so their signing keys match.",
+                "Run pkg install termux-api inside Termux; the companion app and terminal package are both required.",
+                "Open Termux:API once after installation, then allow the Android permissions needed by the feature you use. Interactive APIs may also need display-over-other-apps permission.",
+                "For MCP access, enable command tools and Termux support, grant RUN_COMMAND permission and enable allow-external-apps."),
             "enabled", enabled, "permissionGranted", granted(), "shellEnabled", state.prefs.getBoolean("shell", false),
             "canRequestCommands", ver != null && enabled && granted() && state.prefs.getBoolean("shell", false),
             "externalApps", "Check connection to verify allow-external-apps; Android MCP cannot read Termux's private settings.",
@@ -92,6 +98,7 @@ final class TermuxBridge {
     JSONObject api(JSONObject a) throws Exception {
         require();
         if (version("com.termux.api") == null) throw new IllegalStateException("Install the Termux:API companion app from the same source as Termux, then run pkg install termux-api inside Termux.");
+        if (!apiMatches()) throw new IllegalStateException("Termux and Termux:API builds do not match. Use the companion from the same download source as your existing Termux app.");
         String cmd = text(a, "command", "", 80);
         if (!cmd.matches("termux-[a-z][a-z0-9-]{0,63}")) throw new IllegalArgumentException("Use a Termux:API executable name such as termux-battery-status.");
         return launch(BIN + cmd, arguments(a), a, false, number(a, "timeout", 10000, 100, 30000));
