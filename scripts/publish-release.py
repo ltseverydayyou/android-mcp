@@ -22,21 +22,23 @@ def request(method, url, data=None, mime="application/json"):
 for name in [f"AndroidMcp-v{version}.apk", "SHA256SUMS"]:
     request("PUT", f"{package}/{name}", (root / "release" / name).read_bytes(), "application/octet-stream")
 links = [{"name": "Android MCP APK · ARM64", "url": f"{package}/AndroidMcp-v{version}.apk", "direct_asset_path": f"/AndroidMcp-v{version}.apk", "link_type": "package"}, {"name": "SHA-256 checksums", "url": f"{package}/SHA256SUMS", "direct_asset_path": "/SHA256SUMS", "link_type": "other"}]
-description = """Saved runtime keys and a more comfortable phone layout.
+description = """Optional Termux support and smoother navigation.
 
-**New signing key:** Uninstall v1.0.0 or v1.0.1 before installing this release. Android cannot update those versions in place. Uninstalling removes app settings, saved keys and the private workspace; copy anything you need first, then re-enable the required permissions after installation.
+- Run code and commands with the tools already installed in Termux, including Python and Node.
+- Open new terminal sessions and check command output, exit status and background job results.
+- Use Termux:API commands with the matching companion app and the termux-api command package.
+- New setup checklist, permission shortcuts, matching-build checks and a battery-status test.
+- Smoother page transitions, moving navigation highlights and soft tap feedback.
+- Saved Cinematic, Gentle and Off animation options that respect the phone's reduced-motion setting.
+- Fewer unnecessary interface updates while connection status refreshes.
 
-- Optional Save runtime key on this phone switch, off by default.
-- Saved keys are encrypted using Android Keystore. Switching saving off deletes the saved copy.
-- Reconnect using the saved key without exposing it in the interface or operation logs.
-- Fixed the header overlapping Android's status bar, with cutout, navigation-bar and keyboard spacing.
-- Clearer navigation icons, larger text and touch targets, improved card spacing and working theme presets.
-- Show/hide control for typed keys, clearer connection buttons and tool-search results.
-- Existing file access, Accessibility, Shizuku, root and ChatGPT tunnel features remain available.
+**Updating from v1.0.2:** Install this APK over your existing app to keep its settings and workspace. Reconnect your ChatGPT MCP plugin after updating so the new tools appear. Versions v1.0.0 and v1.0.1 use an older signing key; back up anything you need before switching from those versions.
 
-Install the ARM64 APK on Android 8+. Screenshots require Android 11+ and Accessibility. Configure the ChatGPT tunnel in the app's Tunnel tab. Root, Shizuku, notification access, and shell commands are opt-in.
+Termux is optional. To use its tools, open Setup, enable command tools and Termux support, grant command permission and run the copied external-app setup command. Termux:API additionally needs its companion app from the same source as Termux, pkg install termux-api, and the permissions needed by each API. Open the companion once after installation. The app's Test API button checks battery status.
 
-Validation: protocol/authentication and encrypted-key persistence unit tests, Android lint, signed release build and APK signature verification.
+Install the ARM64 APK on Android 8 or newer. Screenshots need Android 11+ and Accessibility. Root, Shizuku, notification access, command tools and Termux support are optional.
+
+Validation: 36 passing unit tests, Android lint, a signed release build and APK signature verification. Physical Android 16 checks covered Termux code execution, stdin, working folders, timeouts, async results, terminal sessions, Termux:API battery status and navigation.
 """
 body = {"name": f"Android MCP {TAG}", "tag_name": TAG, "ref": os.environ["CI_COMMIT_SHA"], "description": description, "assets": {"links": links}}
 try:
