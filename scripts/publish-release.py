@@ -22,23 +22,16 @@ def request(method, url, data=None, mime="application/json"):
 for name in [f"AndroidMcp-v{version}.apk", "SHA256SUMS"]:
     request("PUT", f"{package}/{name}", (root / "release" / name).read_bytes(), "application/octet-stream")
 links = [{"name": "Android MCP APK · ARM64", "url": f"{package}/AndroidMcp-v{version}.apk", "direct_asset_path": f"/AndroidMcp-v{version}.apk", "link_type": "package"}, {"name": "SHA-256 checksums", "url": f"{package}/SHA256SUMS", "direct_asset_path": "/SHA256SUMS", "link_type": "other"}]
-description = """Optional Termux support and smoother navigation.
+description = """Fixes repeated Termux setup errors.
 
-- Run code and commands with the tools already installed in Termux, including Python and Node.
-- Open new terminal sessions and check command output, exit status and background job results.
-- Use Termux:API commands with the matching companion app and the termux-api command package.
-- New setup checklist, permission shortcuts, matching-build checks and a battery-status test.
-- Smoother page transitions, moving navigation highlights and soft tap feedback.
-- Saved Cinematic, Gentle and Off animation options that respect the phone's reduced-motion setting.
-- Fewer unnecessary interface updates while connection status refreshes.
+- The Termux card now shows Connected only after command access has been verified.
+- If Termux blocks external commands, the app explains the missing setup step and pauses further requests instead of repeatedly opening error reports.
+- Added Check again after setup to retry once the copied setup command has been run inside Termux.
+- Connection and API tests now prevent duplicate queued requests while a check is running.
 
-**Updating from v1.0.2:** Install this APK over your existing app to keep its settings and workspace. Reconnect your ChatGPT MCP plugin after updating so the new tools appear. Versions v1.0.0 and v1.0.1 use an older signing key; back up anything you need before switching from those versions.
+Update over v1.0.2 or v1.1.0 to keep your settings and workspace. Termux still requires its command permission and allow-external-apps setting; installing Termux:API does not enable this separate setting. Open Setup → Termux for the required steps.
 
-Termux is optional. To use its tools, open Setup, enable command tools and Termux support, grant command permission and run the copied external-app setup command. Termux:API additionally needs its companion app from the same source as Termux, pkg install termux-api, and the permissions needed by each API. Open the companion once after installation. The app's Test API button checks battery status.
-
-Install the ARM64 APK on Android 8 or newer. Screenshots need Android 11+ and Accessibility. Root, Shizuku, notification access, command tools and Termux support are optional.
-
-Validation: 36 passing unit tests, Android lint, a signed release build and APK signature verification. Physical Android 16 checks covered Termux code execution, stdin, working folders, timeouts, async results, terminal sessions, Termux:API battery status and navigation.
+Install the ARM64 APK on Android 8 or newer. Termux remains optional.
 """
 body = {"name": f"Android MCP {TAG}", "tag_name": TAG, "ref": os.environ["CI_COMMIT_SHA"], "description": description, "assets": {"links": links}}
 try:

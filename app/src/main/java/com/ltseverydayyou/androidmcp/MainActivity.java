@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private WebView web;
     private AppState state;
     private boolean closed;
+    private boolean termBusy;
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             if (closed || !foreground) return;
@@ -174,21 +175,9 @@ public final class MainActivity extends Activity {
             case "termuxApiSettings":
                 if (!state.termux.status().optBoolean("apiInstalled")) throw new IllegalStateException("Install the Termux:API companion app first.");
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:com.termux.api"))); break;
-            case "termuxApiTest": work.execute(() -> {
-                try {
-                    JSONObject result = state.termux.api(Json.obj("command", "termux-battery-status", "timeout", 5000));
-                    if (result.optString("status").equals("completed") && new JSONObject(result.optString("stdout")).has("percentage")) message("Termux:API connected · Battery status received");
-                    else message(result.optString("message", "Termux:API did not return battery status. Run pkg install termux-api, open the companion app and check its permissions."));
-                } catch (Exception e) { message(String.valueOf(e.getMessage())); }
-            }); break;
-            case "termuxTest": work.execute(() -> {
-                try {
-                    JSONObject result = state.termux.run(Json.obj("command", "printf 'Android MCP Termux OK\\n'; command -v termux-battery-status || true", "timeout", 5000));
-                    boolean ok = result.optString("status").equals("completed") && result.optString("stdout").contains("Android MCP Termux OK");
-                    message(ok ? "Termux connected · " + (result.optString("stdout").contains("/termux-battery-status") ? "API commands found" : "API commands not installed")
-                        : result.optString("message", "Termux check failed. Open Termux and check its external-app setting."));
-                } catch (Exception e) { message(String.valueOf(e.getMessage())); }
-            }); break;
+            case "termuxApiTest": testTermux(true, false); break;
+            case "termuxTest": testTermux(false, false); break;
+            case "termuxRetry": testTermux(false, true); break;
             case "privFiles": state.prefs.edit().putBoolean("privFiles", data.optBoolean("enabled")).apply(); break;
             case "fileMode":
                 String mode = data.optString("mode", "auto");
@@ -228,6 +217,28 @@ public final class MainActivity extends Activity {
             default: throw new IllegalArgumentException("Unknown action");
         }
         main.removeCallbacks(poll); main.post(poll);
+    }
+    private void testTermux(boolean api, boolean retry) {
+        if (termBusy) return;
+        termBusy = true;
+        work.execute(() -> {
+            try {
+                if (retry) state.termux.setup.retry();
+                JSONObject result = api ? state.termux.api(Json.obj("command", "termux-battery-status", "timeout", 5000))
+                    : state.termux.run(Json.obj("command", "printf 'Android MCP Termux OK\\n'; command -v termux-battery-status || true", "timeout", 5000));
+                boolean ok = result.optString("status").equals("completed") && (api
+                    ? new JSONObject(result.optString("stdout")).has("percentage") : result.optString("stdout").contains("Android MCP Termux OK"));
+                message(ok ? api ? "Termux:API connected · Battery status received" : "Termux connection verified"
+                    : result.optString("message", "Check the Termux setup steps and companion permissions, then try again."));
+            } catch (Exception e) { message(String.valueOf(e.getMessage())); }
+            finally {
+                main.post(() -> {
+                    termBusy = false;
+                    if (!closed) web.evaluateJavascript("window.termuxTestDone&&termuxTestDone();", null);
+                    main.removeCallbacks(poll); if (!closed) main.post(poll);
+                });
+            }
+        });
     }
     private void keyAction(JSONObject data, boolean connect) {
         work.execute(() -> {

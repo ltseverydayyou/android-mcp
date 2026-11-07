@@ -1,6 +1,6 @@
 # Android MCP
 
-A native Android MCP server by Vyperia. Version 1.1.0 adds optional Termux commands, new terminal sessions and Termux:API support, with smoother page transitions, moving navigation highlights and tap feedback. Uses the shared dark interface from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge), with a responsive sidebar, cards, console and working accent colors.
+A native Android MCP server by Vyperia. Version 1.1.1 fixes repeated Termux setup errors and only shows Connected after external command access has been verified. Includes optional Termux commands, terminal sessions, Termux:API support and smoother navigation. Uses the shared dark interface from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge), with a responsive sidebar, cards, console and working accent colors.
 
 [Download the APK](https://gitlab.com/ltseverydayyou/android-mcp/-/releases) · [Source](https://gitlab.com/ltseverydayyou/android-mcp)
 
@@ -21,7 +21,7 @@ Open **Setup → Termux** to connect an existing Termux installation. The basic 
 2. Enable **command tools** and **Termux support** in Android MCP. Termux support is off by default and the choice is saved.
 3. Tap **Grant Termux permission** and allow Android MCP to run commands. If the prompt is unavailable, open Android MCP's system **App settings → Permissions → Additional permissions**.
 4. Tap **Copy setup command**, paste it into Termux, and run it. This enables `allow-external-apps` in `~/.termux/termux.properties` and reloads Termux settings.
-5. Return to Android MCP and tap **Check connection**. This runs a small test command; the availability badge alone cannot verify Termux's private settings.
+5. Return to Android MCP and tap **Check connection**. This runs a small test command. The app only shows **Connected** after Termux accepts execution. If Termux reports that external commands are disabled, the app pauses further requests and explains the missing setup step. Run the copied setup command inside Termux, then tap **Check again after setup**. Repeated taps cannot queue multiple connection tests.
 6. Reconnect the ChatGPT plugin after updating so the new tool schemas are loaded.
 
 | Tool | What it does |
@@ -129,7 +129,7 @@ For a signed release, set `ANDROID_KEYSTORE` to the private keystore path, `ANDR
 python3 scripts/build-release.py
 ```
 
-The output is `release/AndroidMcp-v1.1.0.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Never commit signing keys or passwords. Keep the same private signing key for future APK updates.
+The output is `release/AndroidMcp-v1.1.1.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Never commit signing keys or passwords. Keep the same private signing key for future APK updates.
 
 GitLab CI verifies regular commits. A manually triggered pipeline with `PUBLISH_RELEASE=1` builds, verifies, signs, uploads to the generic package registry and creates a GitLab release. Supply the signing keystore as `ANDROID_KEYSTORE_B64` and both passwords as private CI variables. Prefer masked, hidden and protected project variables. The release job uses GitLab's job token for package upload and release publishing.
 

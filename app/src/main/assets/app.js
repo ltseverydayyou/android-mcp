@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const native=window.AndroidMcp;
-let ready=false,last=null,timer,keyBusy=false;
+let ready=false,last=null,timer,keyBusy=false,termBusy=false;
 let current='server',pageAnims=[],navAnim,navPos=null,turn=0,motion='full',capKey='';
 const reduce=window.matchMedia('(prefers-reduced-motion: reduce)');
 const nav=document.querySelector('.sidebar-nav');
@@ -38,6 +38,10 @@ function config(){return {port:Number($('port').value),lan:$('lan').checked,prof
 function act(name){
  if(!native){showMessage('Open this interface inside the Android MCP app.');return;}
  if(name==='startTunnel'&&keyBusy)return;
+ if(['termuxTest','termuxRetry','termuxApiTest'].includes(name)){
+  if(termBusy)return;
+  termBusy=true;updateTermux();
+ }
  const data=config();
  if(name==='startTunnel'){
   if(!data.tunnelId){showMessage('Paste your tunnel ID first.');$('tunnelId').focus();return;}
@@ -48,6 +52,17 @@ function act(name){
  }
  native.act(name,JSON.stringify(data));
 }
+function updateTermux(){
+ const term=last&&last.termux||{},blocked=term.setupState==='blocked';
+ const eligible=term.prerequisitesMet??!!(term.installed&&term.enabled&&term.permissionGranted&&(term.shellEnabled??(last&&last.shell)));
+ document.querySelector('[data-action="termuxTest"]').disabled=termBusy||!eligible||blocked;
+ document.querySelector('[data-action="termuxRetry"]').disabled=termBusy||!eligible;
+ document.querySelector('[data-action="termuxApiTest"]').disabled=termBusy||!eligible||blocked||!term.apiInstalled||term.apiSignaturesMatch===false;
+ document.querySelector('[data-action="termuxTest"]').textContent=termBusy?'Checking…':'Check connection';
+ document.querySelector('[data-action="termuxRetry"]').textContent=termBusy?'Checking…':'Check again after setup';
+ document.querySelector('[data-action="termuxApiTest"]').textContent=termBusy?'Checking…':'Test API';
+}
+function termuxTestDone(){termBusy=false;if(native)renderState(JSON.parse(native.state()));else updateTermux();}
 function view(name){
  if(name===current||!$('view-'+name))return;
  const order=['server','setup','tunnel','tools','files','logs'];
@@ -149,16 +164,18 @@ function renderState(s){
  $('rootState').textContent=s.root?'Granted for this session':'Not granted';$('shell').checked=s.shell;
  const term=s.termux||{};
  $('termux').checked=!!term.enabled;
- $('termuxBadge').textContent=!term.installed?'NOT INSTALLED':term.canRequestCommands?'SETUP READY':'SETUP NEEDED';
- $('termuxBadge').classList.toggle('good',!!term.canRequestCommands);
+ const verified=term.setupState==='verified'&&term.canRequestCommands,blocked=term.setupState==='blocked';
+ $('termuxBadge').textContent=!term.installed?'NOT INSTALLED':blocked?'SETUP REQUIRED':verified?'CONNECTED':term.canRequestCommands?'CHECK CONNECTION':'SETUP NEEDED';
+ $('termuxBadge').classList.toggle('good',!!verified);
+ $('termuxSetupHelp').hidden=!blocked;
+ $('termuxSetupMsg').textContent=term.setupMessage||'Run the setup command inside Termux before checking again.';
  $('termuxState').textContent=!term.installed?'Install and open Termux to get started.':'Termux '+term.version+' · '+(term.permissionGranted?'Command permission granted':'Command permission needed');
  $('termuxApiState').textContent=!term.apiInstalled?'Companion app not installed. Both the app and the terminal package below are needed.':term.apiSignaturesMatch===false?'The Termux builds do not match. Install the companion from the same source as your existing Termux app.':'Termux:API '+term.apiVersion+' installed. Tap Test API to check the terminal package and connection.';
  document.querySelector('[data-action="termuxApiOpen"]').disabled=!term.apiInstalled;
  document.querySelector('[data-action="termuxApiSettings"]').disabled=!term.apiInstalled;
- document.querySelector('[data-action="termuxApiTest"]').disabled=!term.canRequestCommands||!term.apiInstalled||term.apiSignaturesMatch===false;
  document.querySelector('[data-action="termuxGrant"]').disabled=!term.installed||!!term.permissionGranted;
  document.querySelector('[data-action="termuxOpen"]').disabled=!term.installed;
- document.querySelector('[data-action="termuxTest"]').disabled=!term.canRequestCommands;
+ updateTermux();
  $('allFilesBadge').textContent=s.allFiles?'GRANTED':'NOT GRANTED';$('allFilesBadge').classList.toggle('good',!!s.allFiles);
  $('privFiles').checked=!!s.privFiles;if(document.activeElement!==$('fileMode'))$('fileMode').value=s.fileMode||'auto';
  $('fileBackendState').textContent=s.privFiles?'Privileged files enabled · Shizuku '+(s.shizuku?'granted':'unavailable')+' · Root '+(s.root?'granted':'not granted'):'Enable this option to use your granted Shizuku or root session with file tools.';
@@ -166,7 +183,7 @@ function renderState(s){
  $('accessSummary').textContent='Screen controls '+(s.accessibility?'enabled':'need Accessibility')+' · File access '+(s.allFiles?'granted':'needs permission');
  $('folderBadge').textContent=s.files?'CONNECTED':'NOT SELECTED';$('folderBadge').classList.toggle('good',s.files);
  $('uptime').textContent=[Math.floor(s.uptime/3600),Math.floor(s.uptime/60)%60,s.uptime%60].map(x=>String(x).padStart(2,'0')).join(':');
- const caps=[['Screen controls',s.accessibility],['Screenshots',s.accessibility&&s.sdk>=30],['Shizuku',s.shizuku],['Root',s.root],['All files',s.allFiles],['Privileged files',s.privFiles],['Command tools',s.shell],['Notifications',s.notifications],['Termux',term.canRequestCommands],['Termux:API app',term.apiInstalled]];
+ const caps=[['Screen controls',s.accessibility],['Screenshots',s.accessibility&&s.sdk>=30],['Shizuku',s.shizuku],['Root',s.root],['All files',s.allFiles],['Privileged files',s.privFiles],['Command tools',s.shell],['Notifications',s.notifications],['Termux',verified],['Termux:API app',term.apiInstalled]];
  const nextCaps=JSON.stringify(caps);
  if(capKey!==nextCaps){capKey=nextCaps;$('caps').replaceChildren(...caps.map(([name,on])=>{const el=document.createElement('div');el.className='cap';const title=document.createElement('strong');title.textContent=name;const value=document.createElement('span');value.textContent=on?'Available':'Off';value.className=on?'yes':'';el.append(title,value);return el;}));}
  const near=$('logs').scrollTop+$('logs').clientHeight >= $('logs').scrollHeight-45;
@@ -184,4 +201,4 @@ function renderTools(list){
 }
 if(native){try{renderState(JSON.parse(native.state()));renderTools(JSON.parse(native.tools()));}catch(e){showMessage(e.message);}}
 applyMotion(last&&last.motion||'full');requestAnimationFrame(()=>{moveNav(false);enterPage($('view-server'),1);});
-window.renderState=renderState;window.showMessage=showMessage;window.keyActionDone=keyActionDone;
+window.renderState=renderState;window.showMessage=showMessage;window.keyActionDone=keyActionDone;window.termuxTestDone=termuxTestDone;

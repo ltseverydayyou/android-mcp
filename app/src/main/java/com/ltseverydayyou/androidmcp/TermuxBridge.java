@@ -26,7 +26,8 @@ final class TermuxBridge {
     private final Context ctx;
     private final AppState state;
     private final TermuxJobs jobs = new TermuxJobs();
-    TermuxBridge(Context ctx, AppState state) { this.ctx = ctx.getApplicationContext(); this.state = state; }
+    final TermuxSetup setup;
+    TermuxBridge(Context ctx, AppState state) { this.ctx = ctx.getApplicationContext(); this.state = state; setup = new TermuxSetup(state.prefs); }
     private String version(String pkg) {
         try { PackageInfo info = ctx.getPackageManager().getPackageInfo(pkg, 0); return info.applicationInfo != null && info.applicationInfo.enabled ? info.versionName : null; }
         catch (PackageManager.NameNotFoundException e) { return null; }
@@ -37,6 +38,7 @@ final class TermuxBridge {
         jobs.prune();
         String ver = version(PKG); String api = version("com.termux.api");
         boolean enabled = state.prefs.getBoolean("termux", false);
+        boolean eligible = ver != null && enabled && granted() && state.prefs.getBoolean("shell", false);
         return Json.obj("installed", ver != null, "version", ver, "apiInstalled", api != null, "apiVersion", api,
             "apiSignaturesMatch", ver != null && api != null ? apiMatches() : null,
             "apiRequirements", Json.arr("Install Termux and Termux:API from the same source so their signing keys match.",
@@ -44,8 +46,9 @@ final class TermuxBridge {
                 "Open Termux:API once after installation, then allow the Android permissions needed by the feature you use. Interactive APIs may also need display-over-other-apps permission.",
                 "For MCP access, enable command tools and Termux support, grant RUN_COMMAND permission and enable allow-external-apps."),
             "enabled", enabled, "permissionGranted", granted(), "shellEnabled", state.prefs.getBoolean("shell", false),
-            "canRequestCommands", ver != null && enabled && granted() && state.prefs.getBoolean("shell", false),
-            "externalApps", "Check connection to verify allow-external-apps; Android MCP cannot read Termux's private settings.",
+            "prerequisitesMet", eligible, "canRequestCommands", eligible && !setup.blocked(),
+            "setupState", setup.state(), "setupMessage", setup.blocked() ? TermuxSetup.MESSAGE : "Run Check connection to verify external command access.",
+            "externalApps", setup.state(),
             "setupCommand", setup(), "apiSetupCommand", "pkg install termux-api",
             "help", "https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent");
     }
@@ -57,6 +60,7 @@ final class TermuxBridge {
         if (!state.prefs.getBoolean("termux", false)) throw new IllegalStateException("Enable Termux support in Android MCP → Setup.");
         if (!state.prefs.getBoolean("shell", false)) throw new IllegalStateException("Enable command tools in Android MCP → Setup.");
         if (!granted()) throw new IllegalStateException("Grant Android MCP permission to run commands in Termux from Setup → Grant Termux permission.");
+        setup.require();
     }
     private static String text(JSONObject a, String key, String def, int max) {
         Object raw = a.opt(key); if (raw == null) return def;
@@ -159,11 +163,15 @@ final class TermuxBridge {
         if (bundle == null) return;
         TermuxJobs.Job job;
         try { job = jobs.find(id); } catch (IllegalArgumentException ignored) { return; }
+        if (job.done.isDone()) return;
         String stdout = bundle.getString("stdout", ""); String stderr = bundle.getString("stderr", "");
         String err = bundle.getString("errmsg", ""); int code = bundle.getInt("exitCode", -1); int fail = bundle.getInt("err", -1);
         Object rawOut = bundle.get("stdout_original_length"); Object rawErr = bundle.get("stderr_original_length");
         long originalOut = length(rawOut, stdout.length()); long originalErr = length(rawErr, stderr.length());
         JSONObject value = TermuxJobs.output(stdout, stderr, code, fail, err, originalOut, originalErr, job.limit, job.session);
+        if (setup.record(fail, code, err)) {
+            try { value.put("setupRequired", true); value.put("message", TermuxSetup.MESSAGE); } catch (Exception ignored) { }
+        }
         if (jobs.finish(id, TermuxJobs.outcome(code, fail), value)) state.log("Termux job finished · exit " + code);
     }
     private static long length(Object raw, long fallback) {
