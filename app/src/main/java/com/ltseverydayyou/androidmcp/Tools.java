@@ -61,7 +61,16 @@ final class Tools implements McpServer.Backend {
         add(out, "make_directory", "Create a folder under workspace, shared, storage, or an absolute filesystem path. Supports app, Shizuku and root backends.", false, Json.obj("root", choice("workspace", "shared", "storage", "filesystem"), "backend", choice("auto", "app", "shizuku", "root"), "path", STR), "path");
         add(out, "delete_file", "Delete exactly one file in workspace, shared, storage, or filesystem using the selected backend. Directory deletion is not supported.", false, Json.obj("root", choice("workspace", "shared", "storage", "filesystem"), "backend", choice("auto", "app", "shizuku", "root"), "path", STR), "path");
         add(out, "import_chatgpt_file", "Download a ChatGPT attachment's full HTTPS download URL into the workspace, up to 20 MiB. Only OpenAI attachment hosts are accepted. Ask for the injected file's download URL, never a sandbox pathname.", false, Json.obj("url", STR, "name", STR, "overwrite", BOOL), "url", "name");
-        add(out, "run_shell", "Run a bounded shell command in app, shizuku, root, or auto mode. Requires the app owner's shell toggle. Shizuku/root must be granted in the app. Commands are passed to sh -c; timeout max 30 seconds, output max 64000 bytes. Never use to evade consent or read credentials.", false, Json.obj("command", STR, "mode", choice("auto", "app", "shizuku", "root"), "timeout", INT, "limit", INT), "command");
+        add(out, "run_shell", "Run a bounded shell command in app, shizuku, root, termux, or auto mode. Requires the owner's command toggle. Termux is explicit only and needs its own setup. Auto keeps the app/Shizuku/root behavior. Timeout max 30 seconds; output max 64000. Never use to evade consent or read credentials.", false, Json.obj("command", STR, "mode", choice("auto", "app", "shizuku", "root", "termux"), "timeout", INT, "limit", INT), "command");
+        add(out, "get_termux_status", "Inspect optional Termux support: installed apps, command permission, owner toggles and setup instructions. Does not execute a command or verify Termux's private allow-external-apps setting.", true, Json.obj());
+        add(out, "run_termux", "Run code or shell scripts in the owner's Termux environment with stdout, stderr and exit status. Requires Termux setup and both command and Termux toggles. Uses bash -lc with a 30-second maximum timeout. Python/Node and other runtimes must be installed in Termux. wait=false returns a jobId immediately; poll get_termux_job. Missing callbacks leave execution unconfirmed; inspect before retrying.", false,
+            Json.obj("command", STR, "workdir", STR, "stdin", STR, "timeout", INT, "limit", INT, "wait", BOOL), "command");
+        add(out, "open_termux_session", "Request a new interactive Termux terminal session (tab). Optionally run a command before opening its shell. Returns a tracking jobId, not proof that a visible tab opened. focus=true brings Termux forward; false keeps the current app. Results arrive when the session is closed, including pressing Enter at Termux's completed-process prompt. title is the command label. Requires Termux setup and owner command toggles.", false,
+            Json.obj("command", STR, "workdir", STR, "title", STR, "focus", BOOL));
+        add(out, "termux_api", "Run a Termux:API CLI executable such as termux-battery-status, termux-wifi-connectioninfo, termux-clipboard-get, termux-volume or termux-tts-speak. Requires the matching Termux:API companion, pkg install termux-api, its Android permissions and the owner's command/Termux toggles. args are literal strings, not shell syntax. Do not send messages or change accounts without the user's request.", false,
+            Json.obj("command", STR, "args", Json.obj("type", "array", "items", Json.obj("type", "string", "maxLength", 4096), "maxItems", 64), "stdin", STR, "timeout", INT, "limit", INT, "wait", BOOL), "command");
+        add(out, "get_termux_job", "Read a previously requested Termux command/session result. Results include bounded stdout/stderr, exit code, timeout and truncation indicators. waitMs optionally waits up to 10 seconds. Finished results expire after 15 minutes; app process exit clears history.", true,
+            Json.obj("jobId", STR, "waitMs", INT), "jobId");
         add(out, "get_notifications", "Read current notifications only after the owner enables notification access. Notification text may contain private data.", true, Json.obj("limit", INT));
         add(out, "clipboard", "Read or replace clipboard text. Android requires Android MCP to be foreground for reads. No background clipboard access is attempted.", false, Json.obj("action", choice("read", "write"), "text", STR), "action");
         add(out, "audio", "Read stream volume or change it when volume is supplied. Streams: music, ring, notification, alarm. Android may deny changes controlled by Do Not Disturb.", false, Json.obj("stream", choice("music", "ring", "notification", "alarm"), "volume", INT));
@@ -108,6 +117,11 @@ final class Tools implements McpServer.Backend {
             if (type.equals("string") && (!(val instanceof String) || ((String) val).length() > prop.optInt("maxLength", 32000))) throw new IllegalArgumentException(key + " must be a bounded string");
             if (type.equals("boolean") && !(val instanceof Boolean)) throw new IllegalArgumentException(key + " must be boolean");
             if (type.equals("integer") && (!(val instanceof Number) || ((Number) val).doubleValue() != ((Number) val).intValue())) throw new IllegalArgumentException(key + " must be integer");
+            if (type.equals("array")) {
+                if (!(val instanceof JSONArray) || ((JSONArray) val).length() > prop.optInt("maxItems", 64)) throw new IllegalArgumentException(key + " must be a bounded array");
+                JSONArray items = (JSONArray) val;
+                for (int j = 0; j < items.length(); j++) if (!(items.get(j) instanceof String) || items.getString(j).length() > 4096) throw new IllegalArgumentException(key + " must contain bounded strings");
+            }
             JSONArray opts = prop.optJSONArray("enum");
             if (opts != null) { boolean found = false; for (int j = 0; j < opts.length(); j++) if (opts.get(j).equals(val)) found = true; if (!found) throw new IllegalArgumentException("Invalid " + key); }
         }
@@ -133,7 +147,7 @@ final class Tools implements McpServer.Backend {
                 "shizukuRunning", state.priv.available(), "shizukuGranted", state.priv.ready(), "rootGranted", state.priv.root,
                 "shellEnabled", state.prefs.getBoolean("shell", false), "notificationAccess", NoticeService.live != null,
                 "sharedFolder", !state.prefs.getString("tree", "").isEmpty(), "fileRoots", Json.arr("workspace", "shared", "storage", "filesystem"), "fileAccess", FileStore.access(ctx),
-                "directAuth", "Bearer token from Android MCP app", "tunnel", state.tunnel); break;
+                "termux", state.termux.status(), "directAuth", "Bearer token from Android MCP app", "tunnel", state.tunnel); break;
             case "get_file_access": value = FileStore.access(ctx); break;
             case "get_device_info": value = device(); break;
             case "inspect_screen": value = screen().snapshot(num(a, "limit", 180, 1, 500)); break;
@@ -162,7 +176,12 @@ final class Tools implements McpServer.Backend {
             case "import_chatgpt_file": value = download(a.getString("url"), a.getString("name"), a.optBoolean("overwrite")); break;
             case "run_shell":
                 if (!state.prefs.getBoolean("shell", false)) throw new IllegalStateException("Enable shell commands in the app first.");
-                value = state.priv.run(a.getString("command"), str(a, "mode", "auto"), num(a, "timeout", 10000, 100, 30000), num(a, "limit", 16000, 1024, 64000)); break;
+                value = str(a, "mode", "auto").equals("termux") ? state.termux.run(a) : state.priv.run(a.getString("command"), str(a, "mode", "auto"), num(a, "timeout", 10000, 100, 30000), num(a, "limit", 16000, 1024, 64000)); break;
+            case "get_termux_status": value = state.termux.status(); break;
+            case "run_termux": value = state.termux.run(a); break;
+            case "open_termux_session": value = state.termux.session(a); break;
+            case "termux_api": value = state.termux.api(a); break;
+            case "get_termux_job": value = state.termux.get(a); break;
             case "get_notifications":
                 NoticeService notice = NoticeService.live; if (notice == null) throw new IllegalStateException("Enable notification access in the app first.");
                 value = Json.obj("notifications", notice.read(num(a, "limit", 20, 1, 100))); break;

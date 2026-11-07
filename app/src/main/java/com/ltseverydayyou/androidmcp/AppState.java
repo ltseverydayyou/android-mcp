@@ -17,6 +17,7 @@ final class AppState {
     final SharedPreferences prefs;
     final RuntimeKeys keys;
     final Privilege priv;
+    final TermuxBridge termux;
     private final ArrayDeque<JSONObject> logs = new ArrayDeque<>();
     volatile boolean running;
     volatile String tunnel = "Stopped";
@@ -29,6 +30,7 @@ final class AppState {
         keys = new RuntimeKeys(prefs);
         if (!prefs.contains("token")) rotate();
         priv = new Privilege(this.ctx);
+        termux = new TermuxBridge(this.ctx, this);
     }
     static synchronized AppState get(Context ctx) {
         if (instance == null) instance = new AppState(ctx);
@@ -66,6 +68,7 @@ final class AppState {
             "allFiles", FileStore.allAccess(ctx), "privFiles", prefs.getBoolean("privFiles", false), "fileMode", prefs.getString("fileMode", "auto"),
             "profile", prefs.getString("profile", "android-mcp"), "tunnelId", prefs.getString("tunnelId", ""),
             "saveRuntimeKey", keys.enabled(), "hasRuntimeKey", keys.saved(),
+            "termux", termux.status(), "motion", prefs.getString("motion", "full"),
             "accent", prefs.getString("accent", "#3b82f6"), "error", error,
             "tools", Tools.catalog().length(), "logs", logs());
     }

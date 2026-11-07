@@ -2,6 +2,7 @@ import base64
 import hashlib
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 from release_info import APK
@@ -27,5 +28,11 @@ shutil.copyfile(root / "app/build/outputs/apk/release/app-release.apk", target)
 sdk = pathlib.Path(env["ANDROID_HOME"])
 signer = sdk / "build-tools/35.0.0" / ("apksigner.bat" if os.name == "nt" else "apksigner")
 subprocess.run([str(signer), "verify", "--verbose", str(target)], check=True)
+expected = env.get("ANDROID_EXPECTED_CERT_SHA256", "").lower()
+if expected:
+    report = subprocess.check_output([str(signer), "verify", "--print-certs", str(target)], text=True)
+    certs = re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)", report)
+    if expected not in [cert.lower() for cert in certs]:
+        raise SystemExit("Release signing certificate does not match the previous APK; publishing stopped")
 (release / "SHA256SUMS").write_text(hashlib.sha256(target.read_bytes()).hexdigest() + "  " + target.name + "\n")
 print("Signed release and checksums prepared")

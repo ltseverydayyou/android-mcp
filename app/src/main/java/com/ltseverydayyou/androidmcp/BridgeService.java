@@ -78,7 +78,7 @@ public final class BridgeService extends Service {
         stopped = true; state.running = false;
         if (tunnel != null) tunnel.close();
         if (server != null) server.stop(); if (adapter != null) adapter.stop();
-        work.shutdownNow(); state.priv.close();
+        work.shutdownNow(); state.priv.close(); state.termux.close();
         if (wake != null && wake.isHeld()) wake.release();
         state.log("Server stopped; tunnel and privileged session closed.");
         if (live == this) live = null;
