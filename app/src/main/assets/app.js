@@ -2,6 +2,37 @@
 const $=id=>document.getElementById(id);
 const native=window.AndroidMcp;
 let ready=false,last=null,timer,keyBusy=false;
+let current='server',pageAnims=[],navAnim,navPos=null,turn=0,motion='full',capKey='';
+const reduce=window.matchMedia('(prefers-reduced-motion: reduce)');
+const nav=document.querySelector('.sidebar-nav');
+const marker=document.createElement('span');marker.className='nav-marker';marker.setAttribute('aria-hidden','true');nav.prepend(marker);
+function stopPages(){pageAnims.forEach(a=>a.cancel());pageAnims=[];}
+function motionLevel(){return reduce.matches||motion==='off'?'off':motion;}
+function applyMotion(mode){
+ motion=['full','subtle','off'].includes(mode)?mode:'full';
+ document.documentElement.dataset.motion=motionLevel();
+ if($('motion').value!==motion)$('motion').value=motion;
+ if(motionLevel()==='off'){++turn;stopPages();document.querySelectorAll('.app-view').forEach(el=>el.classList.toggle('active',el.id==='view-'+current));if(navAnim)navAnim.cancel();}
+}
+reduce.addEventListener('change',()=>{applyMotion(motion);moveNav(false);});
+function moveNav(animate=true){
+ const btn=nav.querySelector('[data-view="'+current+'"]');if(!btn)return;
+ const pos={x:btn.offsetLeft,y:btn.offsetTop,w:btn.offsetWidth,h:btn.offsetHeight};
+ marker.style.width=pos.w+'px';marker.style.height=pos.h+'px';marker.style.transform='translate('+pos.x+'px,'+pos.y+'px)';
+ if(navAnim)navAnim.cancel();
+ if(animate&&navPos&&motionLevel()!=='off'&&marker.animate)navAnim=marker.animate([
+  {transform:'translate('+navPos.x+'px,'+navPos.y+'px)'},{transform:'translate('+pos.x+'px,'+pos.y+'px)'}
+ ],{duration:motionLevel()==='full'?380:170,easing:'cubic-bezier(.2,.8,.2,1)'});
+ navPos=pos;
+}
+window.addEventListener('resize',()=>moveNav(false));
+function enterPage(el,dir){
+ const level=motionLevel();if(level==='off'||!el.animate)return;
+ pageAnims.push(el.animate([{opacity:.3,transform:'translateX('+(dir*(level==='full'?12:3))+'px)'},{opacity:1,transform:'translateX(0)'}],{duration:level==='full'?300:150,easing:'cubic-bezier(.16,1,.3,1)'}));
+ if(level==='full')Array.from(el.children).filter(child=>child.getBoundingClientRect().top<window.innerHeight).slice(0,7).forEach((child,i)=>{
+  pageAnims.push(child.animate([{opacity:0,transform:'translateY(14px)'},{opacity:1,transform:'translateY(0)'}],{duration:420,delay:i*28,easing:'cubic-bezier(.16,1,.3,1)',fill:'backwards'}));
+ });
+}
 
 function config(){return {port:Number($('port').value),lan:$('lan').checked,profile:$('profile').value.trim(),tunnelId:$('tunnelId').value.trim(),accent:$('accent').value,host:$('host').value.trim()||'127.0.0.1'};}
 function act(name){
@@ -18,19 +49,41 @@ function act(name){
  native.act(name,JSON.stringify(data));
 }
 function view(name){
- document.querySelectorAll('.app-view').forEach(el=>el.classList.toggle('active',el.id==='view-'+name));
+ if(name===current||!$('view-'+name))return;
+ const order=['server','setup','tunnel','tools','files','logs'];
+ const dir=order.indexOf(name)>order.indexOf(current)?1:-1;
+ const prev=$('view-'+current),next=$('view-'+name),seq=++turn;
+ current=name;stopPages();
+ const show=()=>{
+  if(seq!==turn)return;
+  stopPages();
+  document.querySelectorAll('.app-view').forEach(el=>el.classList.toggle('active',el===next));
+  window.scrollTo(0,0);enterPage(next,dir);
+ };
+ if(motionLevel()!=='off'&&prev.classList.contains('active')&&prev.animate){
+  const exit=prev.animate([{opacity:1},{opacity:0}],{duration:75,easing:'ease-out'});
+  pageAnims.push(exit);exit.finished.then(show).catch(()=>{});
+ }else show();
  document.querySelectorAll('[data-view]').forEach(el=>{
   const active=el.dataset.view===name;
   el.classList.toggle('sidebar-item--active',active);
   el.setAttribute('aria-pressed',String(active));
  });
  $('section').textContent=name==='tunnel'?'ChatGPT Tunnel':name[0].toUpperCase()+name.slice(1);
- window.scrollTo(0,0);
+ moveNav();
 }
 document.querySelectorAll('[data-view]').forEach(el=>el.addEventListener('click',()=>view(el.dataset.view)));
 document.querySelectorAll('[data-view-link]').forEach(el=>el.addEventListener('click',()=>view(el.dataset.viewLink)));
 document.querySelectorAll('[data-action]').forEach(el=>el.addEventListener('click',()=>act(el.dataset.action)));
 $('shell').addEventListener('change',()=>{if(native)native.act('shell',JSON.stringify({enabled:$('shell').checked}));});
+$('termux').addEventListener('change',()=>{if(native)native.act('termux',JSON.stringify({enabled:$('termux').checked}));});
+$('motion').addEventListener('change',()=>{applyMotion($('motion').value);if(native)native.act('motion',JSON.stringify({mode:motion}));});
+document.addEventListener('pointerdown',event=>{
+ const btn=event.target.closest('button');if(!btn||btn.disabled||motionLevel()==='off'||!btn.animate)return;
+ if(btn.pressAnim)btn.pressAnim.cancel();
+ btn.pressAnim=btn.animate([{transform:'scale(1)'},{transform:'scale(.97)'},{transform:'scale(1)'}],{duration:260,easing:'cubic-bezier(.2,.8,.2,1)'});
+},{passive:true});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){++turn;stopPages();document.querySelectorAll('.app-view').forEach(el=>el.classList.toggle('active',el.id==='view-'+current));if(navAnim)navAnim.cancel();}});
 $('privFiles').addEventListener('change',()=>{if(native)native.act('privFiles',JSON.stringify({enabled:$('privFiles').checked}));});
 $('fileMode').addEventListener('change',()=>{if(native)native.act('fileMode',JSON.stringify({mode:$('fileMode').value}));});
 $('saveKey').addEventListener('change',()=>{
@@ -78,6 +131,7 @@ function showMessage(text){$('toast').textContent=String(text);$('toast').classL
 function renderState(s){
  last=s;
  if(!ready){$('port').value=s.port;$('lan').checked=s.lan;$('profile').value=s.profile;$('tunnelId').value=s.tunnelId;$('accent').value=s.accent;applyAccent(s.accent);ready=true;}
+ if(motion!==(s.motion||'full'))applyMotion(s.motion||'full');
  if(!keyBusy)$('saveKey').checked=!!s.saveRuntimeKey;
  updateKey();
  $('version').textContent='v'+s.version;
@@ -93,6 +147,15 @@ function renderState(s){
  $('device').textContent=s.device+' · Android '+s.android;
  $('shizukuState').textContent=s.shizuku?'Permission granted':s.shizukuRunning?'Running · permission needed':'Start Shizuku first';
  $('rootState').textContent=s.root?'Granted for this session':'Not granted';$('shell').checked=s.shell;
+ const term=s.termux||{};
+ $('termux').checked=!!term.enabled;
+ $('termuxBadge').textContent=!term.installed?'NOT INSTALLED':term.canRequestCommands?'SETUP READY':'SETUP NEEDED';
+ $('termuxBadge').classList.toggle('good',!!term.canRequestCommands);
+ $('termuxState').textContent=!term.installed?'Install and open Termux to get started.':'Termux '+term.version+' · '+(term.permissionGranted?'Command permission granted':'Command permission needed');
+ $('termuxApiState').textContent=term.apiInstalled?'Termux:API '+term.apiVersion+' installed. Check that the termux-api package is installed in Termux.':'Termux:API is optional. Install its companion app from the same source as Termux, then install the termux-api package.';
+ document.querySelector('[data-action="termuxGrant"]').disabled=!term.installed||!!term.permissionGranted;
+ document.querySelector('[data-action="termuxOpen"]').disabled=!term.installed;
+ document.querySelector('[data-action="termuxTest"]').disabled=!term.canRequestCommands;
  $('allFilesBadge').textContent=s.allFiles?'GRANTED':'NOT GRANTED';$('allFilesBadge').classList.toggle('good',!!s.allFiles);
  $('privFiles').checked=!!s.privFiles;if(document.activeElement!==$('fileMode'))$('fileMode').value=s.fileMode||'auto';
  $('fileBackendState').textContent=s.privFiles?'Privileged files enabled · Shizuku '+(s.shizuku?'granted':'unavailable')+' · Root '+(s.root?'granted':'not granted'):'Enable this option to use your granted Shizuku or root session with file tools.';
@@ -100,8 +163,9 @@ function renderState(s){
  $('accessSummary').textContent='Screen controls '+(s.accessibility?'enabled':'need Accessibility')+' · File access '+(s.allFiles?'granted':'needs permission');
  $('folderBadge').textContent=s.files?'CONNECTED':'NOT SELECTED';$('folderBadge').classList.toggle('good',s.files);
  $('uptime').textContent=[Math.floor(s.uptime/3600),Math.floor(s.uptime/60)%60,s.uptime%60].map(x=>String(x).padStart(2,'0')).join(':');
- const caps=[['Screen controls',s.accessibility],['Screenshots',s.accessibility&&s.sdk>=30],['Shizuku',s.shizuku],['Root',s.root],['All files',s.allFiles],['Privileged files',s.privFiles],['Shell commands',s.shell],['Notifications',s.notifications]];
- $('caps').replaceChildren(...caps.map(([name,on])=>{const el=document.createElement('div');el.className='cap';const title=document.createElement('strong');title.textContent=name;const value=document.createElement('span');value.textContent=on?'Enabled':'Off';value.className=on?'yes':'';el.append(title,value);return el;}));
+ const caps=[['Screen controls',s.accessibility],['Screenshots',s.accessibility&&s.sdk>=30],['Shizuku',s.shizuku],['Root',s.root],['All files',s.allFiles],['Privileged files',s.privFiles],['Command tools',s.shell],['Notifications',s.notifications],['Termux',term.canRequestCommands],['Termux:API app',term.apiInstalled]];
+ const nextCaps=JSON.stringify(caps);
+ if(capKey!==nextCaps){capKey=nextCaps;$('caps').replaceChildren(...caps.map(([name,on])=>{const el=document.createElement('div');el.className='cap';const title=document.createElement('strong');title.textContent=name;const value=document.createElement('span');value.textContent=on?'Available':'Off';value.className=on?'yes':'';el.append(title,value);return el;}));}
  const near=$('logs').scrollTop+$('logs').clientHeight >= $('logs').scrollHeight-45;
  const logs=s.logs.length?s.logs.map(l=>l.time+'  '+l.message).join('\n'):'No activity yet.';
  if($('logs').textContent!==logs){$('logs').textContent=logs;if(near)$('logs').scrollTop=$('logs').scrollHeight;}
@@ -116,4 +180,5 @@ function renderTools(list){
  search();
 }
 if(native){try{renderState(JSON.parse(native.state()));renderTools(JSON.parse(native.tools()));}catch(e){showMessage(e.message);}}
+applyMotion(last&&last.motion||'full');requestAnimationFrame(()=>{moveNav(false);enterPage($('view-server'),1);});
 window.renderState=renderState;window.showMessage=showMessage;window.keyActionDone=keyActionDone;

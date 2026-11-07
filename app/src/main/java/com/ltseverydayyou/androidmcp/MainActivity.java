@@ -149,6 +149,31 @@ public final class MainActivity extends Activity {
             case "saveRuntimeKey": keyAction(data, false); return;
             case "stopTunnel": if (BridgeService.live != null) service(BridgeService.STOP_TUNNEL, null); break;
             case "shell": state.prefs.edit().putBoolean("shell", data.optBoolean("enabled")).apply(); message(data.optBoolean("enabled") ? "Shell commands enabled" : "Shell commands disabled"); break;
+            case "termux": state.prefs.edit().putBoolean("termux", data.optBoolean("enabled")).apply(); message(data.optBoolean("enabled") ? "Termux support enabled" : "Termux support disabled"); break;
+            case "motion":
+                String motion = data.optString("mode", "full");
+                if (!motion.matches("full|subtle|off")) throw new IllegalArgumentException("Choose a motion setting.");
+                state.prefs.edit().putString("motion", motion).apply(); break;
+            case "termuxGrant":
+                if (!state.termux.status().optBoolean("installed")) throw new IllegalStateException("Install and open Termux first.");
+                if (state.termux.granted()) message("Termux command permission is already granted");
+                else requestPermissions(new String[]{TermuxBridge.PERM}, 12);
+                break;
+            case "termuxOpen":
+                Intent term = getPackageManager().getLaunchIntentForPackage(TermuxBridge.PKG);
+                if (term == null) throw new IllegalStateException("Install and open Termux first.");
+                startActivity(term); break;
+            case "termuxSetup": copy(TermuxBridge.setup()); break;
+            case "termuxApiSetup": copy("pkg install termux-api"); break;
+            case "termuxInfo": open("https://wiki.termux.com/wiki/Termux:API"); break;
+            case "termuxTest": work.execute(() -> {
+                try {
+                    JSONObject result = state.termux.run(Json.obj("command", "printf 'Android MCP Termux OK\\n'; command -v termux-battery-status || true", "timeout", 5000));
+                    boolean ok = result.optString("status").equals("completed") && result.optString("stdout").contains("Android MCP Termux OK");
+                    message(ok ? "Termux connected · " + (result.optString("stdout").contains("/termux-battery-status") ? "API commands found" : "API commands not installed")
+                        : result.optString("message", "Termux check failed. Open Termux and check its external-app setting."));
+                } catch (Exception e) { message(String.valueOf(e.getMessage())); }
+            }); break;
             case "privFiles": state.prefs.edit().putBoolean("privFiles", data.optBoolean("enabled")).apply(); break;
             case "fileMode":
                 String mode = data.optString("mode", "auto");
@@ -223,6 +248,13 @@ public final class MainActivity extends Activity {
         Bundle extras = new Bundle(); extras.putString(":settings:fragment_args_key", component.flattenToString());
         list.putExtra(":settings:fragment_args_key", component.flattenToString()).putExtra(":settings:show_fragment_args", extras);
         startActivity(list);
+    }
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(request, permissions, grants);
+        if (request == 12) {
+            message(state.termux.granted() ? "Termux command permission granted" : "Termux permission was not granted. You can allow it in App settings → Permissions → Additional permissions.");
+            main.removeCallbacks(poll); main.post(poll);
+        }
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);

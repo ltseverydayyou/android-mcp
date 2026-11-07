@@ -1,6 +1,6 @@
 # Android MCP
 
-A native Android MCP server by Vyperia. Version 1.0.2 adds optional encrypted runtime-key saving, fixes the status-bar overlap, and improves the phone layout. Uses the shared dark interface from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge), with a responsive sidebar, cards, console and working accent colors.
+A native Android MCP server by Vyperia. Version 1.1.0 adds optional Termux commands, new terminal sessions and Termux:API support, with smoother page transitions, moving navigation highlights and tap feedback. Uses the shared dark interface from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge), with a responsive sidebar, cards, console and working accent colors.
 
 [Download the APK](https://gitlab.com/ltseverydayyou/android-mcp/-/releases) · [Source](https://gitlab.com/ltseverydayyou/android-mcp)
 
@@ -12,6 +12,35 @@ A native Android MCP server by Vyperia. Version 1.0.2 adds optional encrypted ru
 - No PC, Termux, root, or Shizuku required for the basic server.
 - Enable Accessibility for screen inspection, gestures, navigation and text entry. Accessibility screenshots need Android 11 or newer. Android's secure-screen restrictions still apply.
 - Shizuku and root are separate optional command backends. Start and authorize Shizuku, or request root in the app. Enable the shell tool separately.
+
+## Optional Termux support
+
+Open **Setup → Termux** to connect an existing Termux installation. The basic Android MCP server still works without it.
+
+1. Install and open Termux once so its environment can finish setting up.
+2. Enable **command tools** and **Termux support** in Android MCP. Termux support is off by default and the choice is saved.
+3. Tap **Grant Termux permission** and allow Android MCP to run commands. If the prompt is unavailable, open Android MCP's system **App settings → Permissions → Additional permissions**.
+4. Tap **Copy setup command**, paste it into Termux, and run it. This enables `allow-external-apps` in `~/.termux/termux.properties` and reloads Termux settings.
+5. Return to Android MCP and tap **Check connection**. This runs a small test command; the availability badge alone cannot verify Termux's private settings.
+6. Reconnect the ChatGPT plugin after updating so the new tool schemas are loaded.
+
+| Tool | What it does |
+| --- | --- |
+| `get_termux_status` | Reports installed Termux/Termux:API versions, permission, owner toggles and setup commands; does not execute code |
+| `run_termux` | Runs a shell command or multiline script in Termux with output and exit status; accepts `workdir`, `stdin`, `timeout`, `limit`, and `wait` |
+| `open_termux_session` | Requests a new terminal session (tab), with optional startup `command`, `workdir`, `title` (command label) and `focus`; leaves an interactive shell open |
+| `termux_api` | Executes a `termux-*` CLI command with literal `args` and optional `stdin`, `timeout`, `limit` and `wait` |
+| `get_termux_job` | Reads a job by `jobId`, optionally waiting with `waitMs` |
+
+For example, call `run_termux` with `{"command":"python -c 'print(2 + 2)'"}` if Python is installed. Other installed tools such as Node, Git and package CLIs work through the same command interface. Use `run_shell` with `mode: "termux"` to explicitly choose Termux from the existing shell tool. Automatic shell selection continues to use the existing app/Shizuku/root backends.
+
+Background commands use Termux's `RUN_COMMAND` service and a bounded `timeout` process, with a maximum runtime of 30 seconds plus a two-second forced-stop grace period. `wait: false` returns a tracking ID immediately. Poll `get_termux_job` for `stdout`, `stderr`, `exitCode`, `timedOut` and `truncated`. Output shares a maximum 64000-byte budget. Nonzero exits are reported as failures. A missing callback is reported as **unconfirmed**, not as successful execution or confirmed cancellation; inspect before retrying. Completed results stay in memory for 15 minutes, with at most 48 tracked jobs and 12 active jobs.
+
+Interactive sessions have no background-command timeout. `focus: false` requests creation without opening Termux over the current app; Android and Termux can still impose foreground-activity restrictions. A returned tracking ID confirms that a request was submitted, not that a visible session opened. Results arrive when the session is closed, including pressing Enter if Termux shows its completed-process prompt. Close a terminal inside Termux when finished. **Stop all** detaches tracking and cancels callback tokens; interactive Termux sessions stay open, while bounded background commands retain their timeout. Session tracking expires after 24 hours. The app never reads Termux's private files through Android permissions.
+
+For Android APIs, install the **Termux:API companion app from the same installation source as Termux**, then run `pkg install termux-api` inside Termux. Grant the companion the permissions needed by each feature. Examples include `termux-battery-status`, `termux-wifi-connectioninfo`, `termux-clipboard-get`, `termux-volume` and `termux-tts-speak`. The companion is optional for ordinary code execution and terminal sessions. Android restrictions, API permissions and missing packages are returned as errors. Nothing is installed automatically.
+
+In **Setup → Appearance → Animations**, choose **Cinematic**, **Gentle** or **Off**. This setting saves immediately. Android's reduced-motion preference takes priority. Page transitions use opacity and transforms, stop when the app is hidden, and cancel previous transitions when you switch pages quickly. Status refreshes update capability cards only when their values change.
 
 ## Full file access
 
@@ -72,7 +101,8 @@ The server supports MCP protocol versions `2024-11-05`, `2025-03-26`, `2025-06-1
 | `list_files`, `read_file`, `write_file` | Workspace, selected folder, full shared storage, or absolute filesystem paths |
 | `make_directory`, `delete_file` | Make folders and remove individual files |
 | `import_chatgpt_file` | Download complete OpenAI attachment URLs into the workspace |
-| `run_shell` | App, Shizuku UserService, root, or automatic backend |
+| `run_shell` | App, Shizuku UserService, root, explicit Termux, or automatic backend |
+| `get_termux_status`, `run_termux`, `open_termux_session`, `termux_api`, `get_termux_job` | Optional Termux execution, sessions, API commands and job results |
 | `get_notifications` | Current notifications after optional notification-listener permission |
 | `clipboard` | Explicit read/write; Android MCP must be foreground for reads |
 | `audio`, `vibrate` | Volume control and vibration |
@@ -99,15 +129,18 @@ For a signed release, set `ANDROID_KEYSTORE` to the private keystore path, `ANDR
 python3 scripts/build-release.py
 ```
 
-The output is `release/AndroidMcp-v1.0.2.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Never commit signing keys or passwords. Keep the same private signing key for future APK updates.
+The output is `release/AndroidMcp-v1.1.0.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Never commit signing keys or passwords. Keep the same private signing key for future APK updates.
 
 GitLab CI verifies regular commits. A manually triggered pipeline with `PUBLISH_RELEASE=1` builds, verifies, signs, uploads to the generic package registry and creates a GitLab release. Supply the signing keystore as `ANDROID_KEYSTORE_B64` and both passwords as private CI variables. Prefer masked, hidden and protected project variables. The release job uses GitLab's job token for package upload and release publishing.
 
 ## Validation
 
-Protocol tests cover authentication, denied browser origins, initialization/version negotiation, malformed calls, notification handling, tool errors, string request IDs and loopback-only tunnel binding. Runtime-key tests cover the default-off setting, encrypted restoration, replacement, deletion, fresh encryption nonces, tamper rejection and an unavailable device key. Android lint and release signature verification are part of the release build. UI layout is checked at small phone and desktop widths. A physical device is still needed to validate the OEM-specific Accessibility, Shizuku, root and battery permission flows and an actual account's tunnel connection.
+Protocol tests cover authentication, denied browser origins, initialization/version negotiation, malformed calls, notification handling, tool errors, string request IDs and loopback-only tunnel binding. Runtime-key tests cover the default-off setting, encrypted restoration, replacement, deletion, fresh encryption nonces, tamper rejection and an unavailable device key. Termux job tests cover callback correlation, duplicate results, missing callbacks, expiry, active-job limits, cleanup, UTF-8 byte budgets and timeout exit codes. Android lint and release signature verification are part of the release build. UI layout is checked at small phone and desktop widths. A physical device is still needed to validate the OEM-specific Accessibility, Shizuku, root and battery permission flows and an actual account's tunnel connection.
 
 ## References and attribution
+
+- [Termux RUN_COMMAND interface and setup](https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent)
+- [Termux:API installation and commands](https://wiki.termux.com/wiki/Termux:API)
 
 - [Android AccessibilityService](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService)
 - [Android foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use)
