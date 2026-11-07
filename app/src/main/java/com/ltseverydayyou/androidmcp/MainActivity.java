@@ -165,6 +165,11 @@ public final class MainActivity extends Activity {
                 if (term == null) throw new IllegalStateException("Install and open Termux first.");
                 startActivity(term); break;
             case "termuxSetup": copy(TermuxBridge.setup()); break;
+            case "termuxSetupOff": copy(TermuxBridge.setup(false)); break;
+            case "termuxExternalRead": manageTermux(null); break;
+            case "termuxExternal":
+                if (!(data.opt("enabled") instanceof Boolean)) throw new IllegalArgumentException("Choose whether to allow external apps.");
+                manageTermux(data.getBoolean("enabled")); break;
             case "termuxApiSetup": copy("pkg install termux-api"); break;
             case "termuxInfo": open("https://wiki.termux.com/wiki/Termux:API"); break;
             case "termuxApiOpen":
@@ -239,6 +244,45 @@ public final class MainActivity extends Activity {
                 });
             }
         });
+    }
+    private void manageTermux(Boolean enabled) {
+        if (termBusy) return;
+        termBusy = true;
+        if (enabled != null) {
+            try {
+                if (!state.termux.access.available()) throw new IllegalStateException("Grant Shizuku with a compatible Termux build or grant root, or use the copy-command option.");
+                Intent term = getPackageManager().getLaunchIntentForPackage(TermuxBridge.PKG);
+                if (term == null) throw new IllegalStateException("Install and open Termux first.");
+                startActivity(term);
+            } catch (Exception e) { message(String.valueOf(e.getMessage())); finishTermuxSettings(); return; }
+        }
+        main.postDelayed(() -> {
+            if (closed) return;
+            work.execute(() -> {
+                try {
+                    JSONObject result = state.termux.access.apply(enabled);
+                    boolean on = result.getBoolean("enabled");
+                    if (!on) state.termux.setup.disable();
+                    else if (enabled != null || state.termux.setup.state().equals("disabled")) state.termux.setup.retry();
+                    if (Boolean.TRUE.equals(enabled) && state.termux.status().optBoolean("prerequisitesMet")) {
+                        JSONObject probe = state.termux.run(Json.obj("command", "printf 'Android MCP Termux OK\\n'", "timeout", 5000));
+                        if (!probe.optString("status").equals("completed")) throw new IllegalStateException(probe.optString("message", "Setting saved. Open Termux and check the connection again."));
+                    }
+                    message(enabled == null ? "Termux external apps: " + (on ? "On" : "Off") : "Allow external apps " + (on ? "enabled" : "disabled"));
+                } catch (Exception e) { message(String.valueOf(e.getMessage())); }
+                finally {
+                    if (enabled != null) state.termux.access.returnToApp();
+                    main.post(this::finishTermuxSettings);
+                }
+            });
+        }, enabled == null ? 0 : 1500);
+    }
+    private void finishTermuxSettings() {
+        termBusy = false;
+        if (!closed) {
+            web.evaluateJavascript("window.termuxSettingsDone&&termuxSettingsDone();", null);
+            main.removeCallbacks(poll); main.post(poll);
+        }
     }
     private void keyAction(JSONObject data, boolean connect) {
         work.execute(() -> {

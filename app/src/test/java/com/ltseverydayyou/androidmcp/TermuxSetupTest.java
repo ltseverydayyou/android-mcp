@@ -56,4 +56,9 @@ public final class TermuxSetupTest {
         setup.record(2, -1, "allow-external-apps");
         assertThrows(IllegalStateException.class, setup::require);
     }
+    @Test public void intentionallyDisablingExternalAppsBlocksCommandsUntilReenabled() {
+        setup.disable(); assertEquals("disabled", setup.state());
+        assertThrows(IllegalStateException.class, setup::require);
+        setup.retry(); setup.record(-1, 0, ""); assertEquals("verified", setup.state());
+    }
 }

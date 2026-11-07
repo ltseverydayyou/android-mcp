@@ -27,7 +27,8 @@ final class TermuxBridge {
     private final AppState state;
     private final TermuxJobs jobs = new TermuxJobs();
     final TermuxSetup setup;
-    TermuxBridge(Context ctx, AppState state) { this.ctx = ctx.getApplicationContext(); this.state = state; setup = new TermuxSetup(state.prefs); }
+    final TermuxAccess access;
+    TermuxBridge(Context ctx, AppState state) { this.ctx = ctx.getApplicationContext(); this.state = state; setup = new TermuxSetup(state.prefs); access = new TermuxAccess(ctx, state); }
     private String version(String pkg) {
         try { PackageInfo info = ctx.getPackageManager().getPackageInfo(pkg, 0); return info.applicationInfo != null && info.applicationInfo.enabled ? info.versionName : null; }
         catch (PackageManager.NameNotFoundException e) { return null; }
@@ -49,11 +50,15 @@ final class TermuxBridge {
             "prerequisitesMet", eligible, "canRequestCommands", eligible && !setup.blocked(),
             "setupState", setup.state(), "setupMessage", setup.blocked() ? TermuxSetup.MESSAGE : "Run Check connection to verify external command access.",
             "externalApps", setup.state(),
+            "allowExternalApps", access.value(), "externalCanManage", access.available(), "externalBackend", access.backend(),
             "setupCommand", setup(), "apiSetupCommand", "pkg install termux-api",
             "help", "https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent");
     }
     static String setup() {
-        return "mkdir -p ~/.termux && touch ~/.termux/termux.properties && sed -i '/^[[:space:]]*allow-external-apps[[:space:]]*=/d' ~/.termux/termux.properties && printf '\\nallow-external-apps = true\\n' >> ~/.termux/termux.properties && termux-reload-settings";
+        return setup(true);
+    }
+    static String setup(boolean enabled) {
+        return "mkdir -p ~/.termux && touch ~/.termux/termux.properties && sed -i '/^[[:space:]]*allow-external-apps[[:space:]]*=/d' ~/.termux/termux.properties && printf '\\nallow-external-apps = " + enabled + "\\n' >> ~/.termux/termux.properties && termux-reload-settings";
     }
     private void require() {
         if (version(PKG) == null) throw new IllegalStateException("Install and open Termux first so it can finish setting up.");

@@ -22,14 +22,16 @@ def request(method, url, data=None, mime="application/json"):
 for name in [f"AndroidMcp-v{version}.apk", "SHA256SUMS"]:
     request("PUT", f"{package}/{name}", (root / "release" / name).read_bytes(), "application/octet-stream")
 links = [{"name": "Android MCP APK · ARM64", "url": f"{package}/AndroidMcp-v{version}.apk", "direct_asset_path": f"/AndroidMcp-v{version}.apk", "link_type": "package"}, {"name": "SHA-256 checksums", "url": f"{package}/SHA256SUMS", "direct_asset_path": "/SHA256SUMS", "link_type": "other"}]
-description = """Fixes repeated Termux setup errors.
+description = """Manage Termux external-app access from Android MCP.
 
-- The Termux card now shows Connected only after command access has been verified.
-- If Termux blocks external commands, the app explains the missing setup step and pauses further requests instead of repeatedly opening error reports.
-- Added Check again after setup to retry once the copied setup command has been run inside Termux.
-- Connection and API tests now prevent duplicate queued requests while a check is running.
+- Added an Allow external apps in Termux switch, with Read setting and Apply setting controls.
+- Direct changes use granted Shizuku with a compatible Termux build, or granted root. Other builds can use the copy enable/disable commands.
+- The switch changes Termux's actual setting and preserves the rest of its configuration.
+- Applying opens Termux briefly to reload the setting, then returns to Android MCP and checks access when the MCP prerequisites are granted.
+- Switching external apps off blocks MCP Termux commands locally.
+- Includes the v1.1.1 verified-status and repeated-error fixes.
 
-Update over v1.0.2 or v1.1.0 to keep your settings and workspace. Termux still requires its command permission and allow-external-apps setting; installing Termux:API does not enable this separate setting. Open Setup → Termux for the required steps.
+Update over v1.0.2, v1.1.0 or v1.1.1 to keep settings and workspace. Open Setup → Termux to use the new option. Apps granted Termux command permission can run commands when external-app access is enabled.
 
 Install the ARM64 APK on Android 8 or newer. Termux remains optional.
 """
