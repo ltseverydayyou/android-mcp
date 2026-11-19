@@ -28,7 +28,7 @@ shutil.copyfile(root / "app/build/outputs/apk/release/app-release.apk", target)
 sdk = pathlib.Path(env["ANDROID_HOME"])
 signer = sdk / "build-tools/35.0.0" / ("apksigner.bat" if os.name == "nt" else "apksigner")
 subprocess.run([str(signer), "verify", "--verbose", str(target)], check=True)
-expected = env.get("ANDROID_EXPECTED_CERT_SHA256", "").lower()
+expected = env.get("ANDROID_EXPECTED_CERT_SHA256", "2854eca20706f980e300ba50ac795e4b56fce4c55cf5d51422abb48b01397c14").lower()
 if expected:
     report = subprocess.check_output([str(signer), "verify", "--print-certs", str(target)], text=True)
     certs = re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)", report)

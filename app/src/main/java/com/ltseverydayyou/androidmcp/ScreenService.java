@@ -134,30 +134,46 @@ public final class ScreenService extends AccessibilityService {
         }
         return Json.obj("success", performGlobalAction(id));
     }
-    JSONObject screenshot(int width, int quality) throws Exception {
-        if (Build.VERSION.SDK_INT < 30) throw new IllegalStateException("Accessibility screenshots require Android 11+. Use Shizuku/root screencap on older devices.");
-        CompletableFuture<JSONObject> result = new CompletableFuture<>();
-        takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
-            @Override public void onSuccess(ScreenshotResult shot) {
-                HardwareBuffer buf = shot.getHardwareBuffer();
-                Bitmap src = null; Bitmap scaled = null;
-                try {
-                    src = Bitmap.wrapHardwareBuffer(buf, shot.getColorSpace());
-                    if (src == null) throw new IllegalStateException("Could not read screenshot buffer");
-                    int w = Math.min(width, src.getWidth());
-                    int h = Math.max(1, Math.round((float) src.getHeight() * w / src.getWidth()));
-                    scaled = Bitmap.createScaledBitmap(src, w, h, true);
-                    ByteArrayOutputStream data = new ByteArrayOutputStream();
-                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, data);
-                    result.complete(Json.obj("type", "image", "mimeType", "image/jpeg", "data", Base64.encodeToString(data.toByteArray(), Base64.NO_WRAP)));
-                } catch (Throwable e) { result.completeExceptionally(e); }
-                finally {
-                    if (scaled != null && scaled != src) scaled.recycle();
-                    if (src != null) src.recycle(); buf.close();
+    private final Object captureLock = new Object();
+    private long lastCapture;
+    Bitmap captureBitmap(int maxWidth, int maxHeight) throws Exception {
+        if (Build.VERSION.SDK_INT < 30) throw new IllegalStateException("Accessibility screenshots require Android 11+.");
+        synchronized (captureLock) {
+            long wait = 500 - (android.os.SystemClock.elapsedRealtime() - lastCapture);
+            if (wait > 0) Thread.sleep(wait);
+            CompletableFuture<Bitmap> result = new CompletableFuture<>();
+            lastCapture = android.os.SystemClock.elapsedRealtime();
+            takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+                @Override public void onSuccess(ScreenshotResult shot) {
+                    HardwareBuffer buf = shot.getHardwareBuffer();
+                    Bitmap src = null, copy = null;
+                    try {
+                        src = Bitmap.wrapHardwareBuffer(buf, shot.getColorSpace());
+                        if (src == null) throw new IllegalStateException("Could not read screenshot buffer");
+                        copy = src.copy(Bitmap.Config.ARGB_8888, false);
+                        if (copy == null) throw new IllegalStateException("Could not copy screenshot");
+                        if (!result.complete(copy)) copy.recycle();
+                    } catch (Throwable e) { if (copy != null) copy.recycle(); result.completeExceptionally(e); }
+                    finally { if (src != null) src.recycle(); buf.close(); }
                 }
+                @Override public void onFailure(int code) { result.completeExceptionally(new IllegalStateException("Screenshot failed: " + code + ". Android may block secure screens or rapid captures.")); }
+            });
+            try { return VideoTools.fit(result.get(8, TimeUnit.SECONDS), maxWidth, maxHeight); }
+            catch (Exception e) {
+                if (!result.cancel(false) && !result.isCompletedExceptionally()) {
+                    Bitmap abandoned = result.getNow(null);
+                    if (abandoned != null && !abandoned.isRecycled()) abandoned.recycle();
+                }
+                throw e;
             }
-            @Override public void onFailure(int code) { result.completeExceptionally(new IllegalStateException("Screenshot failed: " + code + ". Secure screens and rapid repeated captures may be blocked by Android.")); }
-        });
-        return result.get(8, TimeUnit.SECONDS);
+        }
+    }
+    JSONObject screenshot(int width, int quality) throws Exception {
+        Bitmap bitmap = captureBitmap(width, 4096);
+        try {
+            ByteArrayOutputStream data = new ByteArrayOutputStream();
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, data)) throw new IllegalStateException("JPEG encoding failed");
+            return Json.obj("type", "image", "mimeType", "image/jpeg", "data", Base64.encodeToString(data.toByteArray(), Base64.NO_WRAP));
+        } finally { bitmap.recycle(); }
     }
 }

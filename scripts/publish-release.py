@@ -35,6 +35,9 @@ Update over v1.0.2, v1.1.0 or v1.1.1 to keep settings and workspace. Open Setup 
 
 Install the ARM64 APK on Android 8 or newer. Termux remains optional.
 """
+notes = root / "docs" / f"release-notes-{TAG}.md"
+if notes.is_file():
+    description = notes.read_text(encoding="utf-8")
 body = {"name": f"Android MCP {TAG}", "tag_name": TAG, "ref": os.environ["CI_COMMIT_SHA"], "description": description, "assets": {"links": links}}
 try:
     raw = request("POST", f"{base}/releases", json.dumps(body).encode())

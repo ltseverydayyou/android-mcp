@@ -195,7 +195,7 @@ function renderState(s){
  $('accessSummary').textContent='Screen controls '+(s.accessibility?'enabled':'need Accessibility')+' · File access '+(s.allFiles?'granted':'needs permission');
  $('folderBadge').textContent=s.files?'CONNECTED':'NOT SELECTED';$('folderBadge').classList.toggle('good',s.files);
  $('uptime').textContent=[Math.floor(s.uptime/3600),Math.floor(s.uptime/60)%60,s.uptime%60].map(x=>String(x).padStart(2,'0')).join(':');
- const caps=[['Screen controls',s.accessibility],['Screenshots',s.accessibility&&s.sdk>=30],['Shizuku',s.shizuku],['Root',s.root],['All files',s.allFiles],['Privileged files',s.privFiles],['Command tools',s.shell],['Notifications',s.notifications],['Termux',verified],['Termux:API app',term.apiInstalled]];
+ const caps=[['Screen controls',s.accessibility],['Screenshots',s.accessibility&&s.sdk>=30],['Video analysis',true],['High-FPS capture',s.accessibility&&s.sdk>=30&&s.shizuku&&s.shell],['Shizuku',s.shizuku],['Root',s.root],['All files',s.allFiles],['Privileged files',s.privFiles],['Command tools',s.shell],['Notifications',s.notifications],['Termux',verified],['Termux:API app',term.apiInstalled]];
  const nextCaps=JSON.stringify(caps);
  if(capKey!==nextCaps){capKey=nextCaps;$('caps').replaceChildren(...caps.map(([name,on])=>{const el=document.createElement('div');el.className='cap';const title=document.createElement('strong');title.textContent=name;const value=document.createElement('span');value.textContent=on?'Available':'Off';value.className=on?'yes':'';el.append(title,value);return el;}));}
  const near=$('logs').scrollTop+$('logs').clientHeight >= $('logs').scrollHeight-45;

@@ -37,10 +37,12 @@ final class Tools implements McpServer.Backend {
     private final Context ctx;
     private final AppState state;
     private final FileStore files;
+    private final VideoTools video;
     private static final JSONObject STR = Json.obj("type", "string", "maxLength", 32000);
     private static final JSONObject INT = Json.obj("type", "integer");
+    private static final JSONObject NUM = Json.obj("type", "number");
     private static final JSONObject BOOL = Json.obj("type", "boolean");
-    Tools(Context ctx) { this.ctx = ctx; state = AppState.get(ctx); files = new FileStore(ctx); }
+    Tools(Context ctx) { this.ctx = ctx; state = AppState.get(ctx); files = new FileStore(ctx); video = new VideoTools(ctx, files, state); }
     static JSONArray catalog() {
         JSONArray out = new JSONArray();
         add(out, "get_capabilities", "Read current Android permissions and actual Accessibility, Shizuku, root, shell, notification and folder availability. Start here.", true, Json.obj());
@@ -48,6 +50,18 @@ final class Tools implements McpServer.Backend {
         add(out, "get_device_info", "Read device model, Android version, display, battery, memory, storage and network transport.", true, Json.obj());
         add(out, "inspect_screen", "Read a bounded accessibility tree of visible screen elements. Password text is omitted. Node IDs change as the screen changes. Requires Accessibility.", true, Json.obj("limit", INT));
         add(out, "take_screenshot", "Capture the current display as a JPEG image. Requires Accessibility and Android 11+. Android blocks secure content.", true, Json.obj("width", INT, "quality", INT));
+        JSONObject videoRoot = choice("workspace", "storage");
+        add(out, "inspect_video", "Inspect a local video in workspace or shared storage: dimensions, duration, frame count, codec, FPS and audio tracks. No root required.", true, Json.obj("root", videoRoot, "path", STR), "path");
+        add(out, "get_video_frames", "Return up to eight JPEG frames from local video by nearest timestamp or exact zero-based frame index (Android 9+). Actual timestamp is not exposed by Android's retriever.", true,
+            Json.obj("root", videoRoot, "path", STR, "start_seconds", NUM, "interval_seconds", NUM, "count", INT, "frame_index", INT, "frame_step", INT, "max_width", INT, "max_height", INT, "jpeg_quality", INT), "path");
+        add(out, "capture_screen_video", "Explicitly record visible display to an MP4 in workspace or storage. Android 11+ Accessibility at 1-2 FPS, or backend=shizuku for native high-FPS screenrecord (requires command toggle and granted Shizuku). Up to 20 seconds, no audio; protected content remains blocked.", false,
+            Json.obj("root", videoRoot, "backend", choice("accessibility", "shizuku"), "save_path", STR, "duration_seconds", NUM, "fps", INT, "max_width", INT, "max_height", INT, "overwrite", BOOL), "save_path");
+        add(out, "get_live_frames", "Capture up to eight ordered JPEG screenshots with measured timing (0.5-2 FPS), or backend=shizuku for sampled frames from a short native screenrecord (1-30 requested FPS). Android 11+ Accessibility; no continuous stream.", true,
+            Json.obj("backend", choice("accessibility", "shizuku"), "fps", NUM, "count", INT, "max_width", INT, "max_height", INT, "jpeg_quality", INT));
+        add(out, "detect_motion", "Sample a local video and report pixel-change fractions, requested timestamps and changed bounding boxes. Up to 60 samples.", true,
+            Json.obj("root", videoRoot, "path", STR, "start_seconds", NUM, "duration_seconds", NUM, "sample_fps", NUM, "threshold", INT, "min_changed_fraction", NUM, "max_width", INT, "max_height", INT), "path");
+        add(out, "compare_frames", "Compare two images or requested timestamps of local videos, returning pixel-change metrics and optional before/after/difference-mask JPEG images.", true,
+            Json.obj("root", videoRoot, "path_a", STR, "path_b", STR, "timestamp_a", NUM, "timestamp_b", NUM, "threshold", INT, "max_width", INT, "max_height", INT, "include_images", BOOL), "path_a");
         add(out, "tap", "Tap physical screen coordinates using Accessibility. User must enable Accessibility first.", false, Json.obj("x", INT, "y", INT, "duration", INT), "x", "y");
         add(out, "swipe", "Swipe between physical screen coordinates. Requires Accessibility.", false, Json.obj("x", INT, "y", INT, "x2", INT, "y2", INT, "duration", INT), "x", "y", "x2", "y2");
         add(out, "node_action", "Click, long_click, focus, scroll_forward, scroll_backward, or set_text on a fresh nodeId from inspect_screen. Check success and inspect again.", false, Json.obj("nodeId", STR, "action", choice("click", "long_click", "focus", "scroll_forward", "scroll_backward", "set_text"), "text", STR), "nodeId", "action");
@@ -117,6 +131,7 @@ final class Tools implements McpServer.Backend {
             if (type.equals("string") && (!(val instanceof String) || ((String) val).length() > prop.optInt("maxLength", 32000))) throw new IllegalArgumentException(key + " must be a bounded string");
             if (type.equals("boolean") && !(val instanceof Boolean)) throw new IllegalArgumentException(key + " must be boolean");
             if (type.equals("integer") && (!(val instanceof Number) || ((Number) val).doubleValue() != ((Number) val).intValue())) throw new IllegalArgumentException(key + " must be integer");
+            if (type.equals("number") && (!(val instanceof Number) || !Double.isFinite(((Number)val).doubleValue()))) throw new IllegalArgumentException(key + " must be a finite number");
             if (type.equals("array")) {
                 if (!(val instanceof JSONArray) || ((JSONArray) val).length() > prop.optInt("maxItems", 64)) throw new IllegalArgumentException(key + " must be a bounded array");
                 JSONArray items = (JSONArray) val;
@@ -132,6 +147,7 @@ final class Tools implements McpServer.Backend {
         validate(name, a);
         if (!state.running) throw new IllegalStateException("Bridge is stopped.");
         state.calls++; state.log("Tool: " + name);
+        if (VideoTools.handles(name)) return video.call(name, a);
         Object value;
         String root = str(a, "root", "workspace"); String path = str(a, "path", "");
         if ((root.equals("storage") || root.equals("filesystem")) && (name.equals("list_files") || name.equals("read_file") || name.equals("write_file") || name.equals("make_directory") || name.equals("delete_file"))) {
@@ -147,6 +163,7 @@ final class Tools implements McpServer.Backend {
                 "shizukuRunning", state.priv.available(), "shizukuGranted", state.priv.ready(), "rootGranted", state.priv.root,
                 "shellEnabled", state.prefs.getBoolean("shell", false), "notificationAccess", NoticeService.live != null,
                 "sharedFolder", !state.prefs.getString("tree", "").isEmpty(), "fileRoots", Json.arr("workspace", "shared", "storage", "filesystem"), "fileAccess", FileStore.access(ctx),
+                "video", Json.obj("file_analysis", true, "exact_frame_index", Build.VERSION.SDK_INT >= 28, "screen_capture", ScreenService.live != null && Build.VERSION.SDK_INT >= 30, "max_live_fps", 2, "shizuku_high_fps", ScreenService.live != null && Build.VERSION.SDK_INT >= 30 && state.priv.ready() && state.prefs.getBoolean("shell", false), "max_recording_seconds", 20),
                 "termux", state.termux.status(), "directAuth", "Bearer token from Android MCP app", "tunnel", state.tunnel); break;
             case "get_file_access": value = FileStore.access(ctx); break;
             case "get_device_info": value = device(); break;

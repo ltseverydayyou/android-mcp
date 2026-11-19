@@ -21,7 +21,7 @@ cache:
 verify:
   stage: verify
   rules:
-    - if: '$PUBLISH_RELEASE != "1"'
+    - if: '$PUBLISH_RELEASE == "0"'
   script:
     - ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
   artifacts:
@@ -34,10 +34,10 @@ verify:
 release:
   stage: release
   rules:
-    - if: '$PUBLISH_RELEASE == "1"'
+    - if: '$PUBLISH_RELEASE == "1" || $PUBLISH_RELEASE == "2"'
   script:
     - python3 scripts/build-release.py
-    - python3 scripts/publish-release.py
+    - if [ "$PUBLISH_RELEASE" = "1" ]; then python3 scripts/publish-release.py; fi
   artifacts:
     paths: [release/, app/build/reports/]
     expire_in: 30 days

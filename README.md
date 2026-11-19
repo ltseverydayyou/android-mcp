@@ -1,6 +1,6 @@
 # Android MCP
 
-A native Android MCP server by Vyperia. Version 1.1.2 adds an Allow external apps in Termux switch that reads and changes the real Termux setting. It includes the repeated-error fixes and verified connection status. Includes optional Termux commands, terminal sessions, Termux:API support and smoother navigation. Uses the shared dark interface from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge), with a responsive sidebar, cards, console and working accent colors.
+A native Android MCP server by Vyperia. Version 1.1.3 adds six native video analysis and screen capture tools. Version 1.1.2 adds an Allow external apps in Termux switch that reads and changes the real Termux setting. It includes the repeated-error fixes and verified connection status. Includes optional Termux commands, terminal sessions, Termux:API support and smoother navigation. Uses the shared dark interface from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge), with a responsive sidebar, cards, console and working accent colors.
 
 [Download the APK](https://gitlab.com/ltseverydayyou/android-mcp/-/releases) · [Source](https://gitlab.com/ltseverydayyou/android-mcp)
 
@@ -129,7 +129,7 @@ For a signed release, set `ANDROID_KEYSTORE` to the private keystore path, `ANDR
 python3 scripts/build-release.py
 ```
 
-The output is `release/AndroidMcp-v1.1.2.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Never commit signing keys or passwords. Keep the same private signing key for future APK updates.
+The output is `release/AndroidMcp-v1.1.3.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Never commit signing keys or passwords. Keep the same private signing key for future APK updates.
 
 GitLab CI verifies regular commits. A manually triggered pipeline with `PUBLISH_RELEASE=1` builds, verifies, signs, uploads to the generic package registry and creates a GitLab release. Supply the signing keystore as `ANDROID_KEYSTORE_B64` and both passwords as private CI variables. Prefer masked, hidden and protected project variables. The release job uses GitLab's job token for package upload and release publishing.
 
@@ -150,3 +150,17 @@ Protocol tests cover authentication, denied browser origins, initialization/vers
 - [GitLab CI variables](https://docs.gitlab.com/ci/variables/)
 
 Shared CSS and Android tunnel helpers derive from Vyperia's Roblox MCP Bridge, a continuation of upio/notpoiu's original MCP project. See [LICENSE](LICENSE). Bundled tunnel-client notices and dependency licenses are included under the APK's `assets/licenses/openai-tunnel-client` directory.
+
+
+## Video analysis (v1.1.3)
+
+Adds six native video tools (35 total). No FFmpeg, Termux or root installation is required for file analysis or Accessibility capture.
+
+- inspect_video: local video metadata, dimensions, rotation, duration, average FPS, codec, frame count and audio stream count.
+- get_video_frames: up to eight JPEG images by nearest timestamp or exact zero-based index (Android 9+). Android does not expose actual decoded presentation timestamps through MediaMetadataRetriever.
+- get_live_frames: capture up to eight frames at 0.5–2 FPS via Accessibility (Android 11+); optional backend=shizuku samples a short native recording at requested rates of 1–30 FPS.
+- capture_screen_video: record a silent MP4 for 1–20 seconds. Accessibility mode supports 1–2 FPS; optional backend=shizuku uses Android's native screenrecord at its actual device-dependent rate.
+- detect_motion: report pixel-change fractions, bounding boxes and requested sample times (up to 60 samples).
+- compare_frames: compare local images or video timestamps, optionally returning before/after JPEGs and a difference mask.
+
+Video files use root=workspace (default) or root=storage (requires All files access). Recording destinations must already have a parent folder and use .mp4; overwrite is opt-in. Existing Accessibility permission is required for screen capture. High-FPS capture additionally requires the command toggle and granted Shizuku; it never requests secure-display recording. Live responses are finite batches, not a continuous stream. Android and the device's decoder/encoder determine format support, latency, rotation behavior and observed capture speed. File analysis is not a substitute for semantic object tracking.
