@@ -34,10 +34,32 @@ verify:
 release:
   stage: release
   rules:
-    - if: '$PUBLISH_RELEASE == "1" || $PUBLISH_RELEASE == "2"'
+    - if: '($PUBLISH_RELEASE == "1" || $PUBLISH_RELEASE == "2") && $LOCAL_WINDOWS_RELEASE != "1"'
   script:
     - python3 scripts/build-release.py
     - if [ "$PUBLISH_RELEASE" = "1" ]; then python3 scripts/publish-release.py; fi
+  artifacts:
+    paths: [release/, app/build/reports/]
+    expire_in: 30 days
+
+windows-release:
+  stage: release
+  tags: [android-mcp-local-windows]
+  before_script: []
+  cache: []
+  rules:
+    - if: '($PUBLISH_RELEASE == "1" || $PUBLISH_RELEASE == "2") && $LOCAL_WINDOWS_RELEASE == "1"'
+  script:
+    - $env:JAVA_HOME = Join-Path $env:LOCALAPPDATA 'AndroidMcpBuild/jdk17'
+    - $env:ANDROID_HOME = Join-Path $env:LOCALAPPDATA 'Android/Sdk'
+    - $env:GRADLE_USER_HOME = Join-Path $env:USERPROFILE '.gradle'
+    - $env:PATH = (Join-Path $env:JAVA_HOME 'bin') + ';' + $env:PATH
+    - python scripts/prepare-gradle.py
+    - python scripts/prepare-tunnel.py
+    - python scripts/build-release.py
+    - if ($env:PUBLISH_RELEASE -eq '1') { python scripts/publish-release.py }
+  after_script:
+    - if (Test-Path .keys/release.jks) { Remove-Item -LiteralPath .keys/release.jks -Force }
   artifacts:
     paths: [release/, app/build/reports/]
     expire_in: 30 days
