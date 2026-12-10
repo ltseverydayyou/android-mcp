@@ -1,6 +1,6 @@
 # Android MCP
 
-A native Android MCP server by Vyperia. Version 1.1.3 adds six native video analysis and screen capture tools. Version 1.1.2 adds an Allow external apps in Termux switch that reads and changes the real Termux setting. It includes the repeated-error fixes and verified connection status. Includes optional Termux commands, terminal sessions, Termux:API support and smoother navigation. Uses the shared dark interface from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge), with a responsive sidebar, cards, console and working accent colors.
+A native Android MCP server by Vyperia. Version 1.2.0 adds package inspection and deployment, app diagnostics, resumable file transfer, and accessibility selectors. The app also supports video capture and analysis, optional Termux commands, interactive terminal sessions, and Termux:API. The interface uses the shared dark layout from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge).
 
 [Download the APK](https://gitlab.com/ltseverydayyou/android-mcp/-/releases) · [Source](https://gitlab.com/ltseverydayyou/android-mcp)
 
@@ -107,12 +107,20 @@ The server supports MCP protocol versions `2024-11-05`, `2025-03-26`, `2025-06-1
 | `clipboard` | Explicit read/write; Android MCP must be foreground for reads |
 | `audio`, `vibrate` | Volume control and vibration |
 | `get_logs` | Bounded operation and connection diagnostics |
+| `stat_path`, `hash_file`, `read_file_chunk` | File metadata, SHA-256, and binary reads with byte offsets |
+| `begin_file_upload`, `list_file_uploads`, `write_file_chunk`, `finish_file_upload`, `cancel_file_upload` | Resumable uploads to workspace or storage with final size and hash verification |
+| `get_package_info`, `inspect_apk`, `export_package` | Inspect an installed package or local APK and export the installed base and split APKs |
+| `install_package`, `restart_app` | Install a standalone APK from shared storage or relaunch an installed app through Shizuku |
+| `read_logcat`, `get_app_exit_history`, `get_app_memory` | Inspect logs, exit reasons, and memory for a selected app or process |
+| `find_nodes`, `wait_for_node` | Find or wait for visible nodes by package, view ID, text, or description |
 
 Tools return permission errors when optional access is unavailable. App launching can be restricted by Android background-activity rules; Accessibility or opening Android MCP may be needed. Password field text is omitted from accessibility snapshots. Notification text can contain personal information; grant that permission only when wanted.
 
 Regular file reads and writes are limited to 256 KiB. Attachment imports support 20 MiB and accept only HTTPS OpenAI attachment hosts, including validated redirect destinations. Workspace and selected-folder paths stay within their respective roots; direct storage paths require all-files permission or an enabled granted privileged backend. Absolute filesystem paths use the selected backend’s actual Android permissions. Directory deletion is not implemented. Shell commands time out after at most 30 seconds and return at most 64000 bytes. Shizuku uses `bindUserService`, not deprecated `newProcess`.
 
 The persistent **Stop all** notification action stops listeners, tunnel processes and the active privileged session. The app does not auto-start at boot. Root grants are not retained across service sessions. Android accessibility and notification permissions can be revoked from system settings at any time.
+
+For files up to 512 MiB, start an upload with `size_bytes` and `sha256`, then send base64 chunks of up to 256 KiB. Resume from the offset returned by `list_file_uploads`. `finish_file_upload` checks the complete digest and publishes the file. Uploads to `storage` use the app's All files access permission. To install a standalone APK, upload it to `storage`, then call `install_package` with the same path and expected Android package name. `export_package` writes an installed APK set to the workspace.
 
 ## Build
 
@@ -129,7 +137,7 @@ For a signed release, set `ANDROID_KEYSTORE` to the private keystore path, `ANDR
 python3 scripts/build-release.py
 ```
 
-The output is `release/AndroidMcp-v1.1.3.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Never commit signing keys or passwords. Keep the same private signing key for future APK updates.
+The release output is `release/AndroidMcp-v1.2.0.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Debug builds use the separate `com.ltseverydayyou.androidmcp.debug` package so they can be installed alongside a release. Keep the same private signing key for release updates.
 
 GitLab CI verifies regular commits. A manually triggered pipeline with `PUBLISH_RELEASE=1` builds, verifies, signs, uploads to the generic package registry and creates a GitLab release. Supply the signing keystore as `ANDROID_KEYSTORE_B64` and both passwords as private CI variables. Prefer masked, hidden and protected project variables. The release job uses GitLab's job token for package upload and release publishing.
 

@@ -47,6 +47,7 @@ final class FileStore {
         if (mode.equals("app") && !allAccess(ctx)) throw new IllegalStateException("Grant All files access in the Files tab, or enable a granted Shizuku/root file backend");
         if (!mode.equals("app") && !enabled) throw new IllegalStateException("Enable privileged file access in the Files tab first");
         JSONObject req = Json.obj("op", op, "base", base, "path", path, "limit", args.optInt("limit", op.equals("list") ? 100 : 64000), "offset", args.optInt("offset", 0), "base64", true, "overwrite", args.optBoolean("overwrite"));
+        if (op.equals("chunk")) req.put("length", args.optInt("length", ChunkFiles.CHUNK));
         if (op.equals("write")) {
             byte[] data = args.optBoolean("base64") ? java.util.Base64.getMimeDecoder().decode(args.getString("content")) : args.getString("content").getBytes(StandardCharsets.UTF_8);
             if (data.length > 262144) throw new IllegalArgumentException("File content exceeds 256 KiB");
@@ -77,6 +78,21 @@ final class FileStore {
         File file = new File(root, path).getCanonicalFile();
         if (!file.equals(root.getCanonicalFile()) && !file.getPath().startsWith(root.getCanonicalPath() + File.separator)) throw new IllegalArgumentException("Path outside workspace");
         return file;
+    }
+    File localFile(String root, String path) throws Exception {
+        if (path.isEmpty()) throw new IllegalArgumentException("File path required");
+        if (root.equals("workspace")) return file(path);
+        if (!root.equals("storage")) throw new IllegalArgumentException("Use workspace or storage");
+        if (!allAccess(ctx)) throw new IllegalStateException("Grant All files access in the Files tab first");
+        File base = Environment.getExternalStorageDirectory().getCanonicalFile();
+        File target = FileOps.resolve(base.getPath(), path);
+        if (target.equals(base)) throw new IllegalArgumentException("File path required");
+        return target;
+    }
+    File uploadTarget(String root, String path) throws Exception {
+        File target = localFile(root, path);
+        if (root.equals("workspace") && target.equals(file(""))) throw new IllegalArgumentException("File path required");
+        return target;
     }
     private Uri tree() {
         String raw = state.prefs.getString("tree", "");
@@ -144,7 +160,8 @@ final class FileStore {
             File temp = File.createTempFile("write-", ".tmp", target.getParentFile());
             try {
                 Files.write(temp.toPath(), bytes);
-                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                if (overwrite) Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                else Files.move(temp.toPath(), target.toPath());
             } finally { temp.delete(); }
         } else {
             String[] items = parts(path); Uri parent = tree();

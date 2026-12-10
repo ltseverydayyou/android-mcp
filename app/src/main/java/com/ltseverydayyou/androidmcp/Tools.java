@@ -38,12 +38,20 @@ final class Tools implements McpServer.Backend {
     private final AppState state;
     private final FileStore files;
     private final VideoTools video;
+    private final AppTools apps;
+    private final UploadStore uploads;
     private static final JSONObject STR = Json.obj("type", "string", "maxLength", 32000);
     private static final JSONObject INT = Json.obj("type", "integer");
     private static final JSONObject NUM = Json.obj("type", "number");
     private static final JSONObject BOOL = Json.obj("type", "boolean");
-    Tools(Context ctx) { this.ctx = ctx; state = AppState.get(ctx); files = new FileStore(ctx); video = new VideoTools(ctx, files, state); }
-    static JSONArray catalog() {
+    Tools(Context ctx) {
+        this.ctx = ctx; state = AppState.get(ctx); files = new FileStore(ctx); video = new VideoTools(ctx, files, state);
+        apps = new AppTools(ctx, state, files);
+        uploads = new UploadStore(new java.io.File(ctx.getFilesDir(), "file-uploads"), files::uploadTarget);
+    }
+    private static final JSONArray CATALOG = buildCatalog();
+    static JSONArray catalog() { return CATALOG; }
+    private static JSONArray buildCatalog() {
         JSONArray out = new JSONArray();
         add(out, "get_capabilities", "Read current Android permissions and actual Accessibility, Shizuku, root, shell, notification and folder availability. Start here.", true, Json.obj());
         add(out, "get_file_access", "Report full-storage permission, storage path, file backends and root names. All-files access is granted in the app Files tab. Other apps private data needs sufficient root permissions, not merely Shizuku.", true, Json.obj());
@@ -90,6 +98,38 @@ final class Tools implements McpServer.Backend {
         add(out, "audio", "Read stream volume or change it when volume is supplied. Streams: music, ring, notification, alarm. Android may deny changes controlled by Do Not Disturb.", false, Json.obj("stream", choice("music", "ring", "notification", "alarm"), "volume", INT));
         add(out, "vibrate", "Vibrate for 10 to 2000 milliseconds.", false, Json.obj("duration", INT));
         add(out, "get_logs", "Read bounded bridge operation logs. Logs record tool names and status, never command contents or runtime keys.", true, Json.obj());
+        JSONObject realRoot = choice("workspace", "storage", "filesystem");
+        JSONObject localRoot = choice("workspace", "storage");
+        JSONObject backend = choice("auto", "app", "shizuku", "root");
+        add(out, "stat_path", "Inspect metadata for a workspace, storage, or filesystem path.", true, Json.obj("root", realRoot, "backend", backend, "path", STR), "path");
+        add(out, "hash_file", "Compute SHA-256 for a regular file up to 512 MiB.", true, Json.obj("root", realRoot, "backend", backend, "path", STR), "path");
+        add(out, "read_file_chunk", "Read up to 256 KiB of base64 bytes at a byte offset. Returns the chunk hash, next offset, file size, and EOF.", true,
+            Json.obj("root", realRoot, "backend", backend, "path", STR, "offset", INT, "length", INT), "path");
+        add(out, "begin_file_upload", "Reserve a workspace or storage destination for a resumable upload up to 512 MiB. Provide the total size and expected SHA-256.", false,
+            Json.obj("root", localRoot, "path", STR, "size_bytes", INT, "sha256", STR, "overwrite", BOOL), "path", "size_bytes", "sha256");
+        add(out, "list_file_uploads", "Get current uploads and byte offsets so an interrupted upload can resume.", true, Json.obj());
+        add(out, "write_file_chunk", "Write up to 256 KiB of base64 bytes at the current upload offset. Identical previously accepted chunks can be retried.", false,
+            Json.obj("upload_id", STR, "offset", INT, "data", Json.obj("type", "string", "maxLength", 350000)), "upload_id", "offset", "data");
+        add(out, "finish_file_upload", "Verify the uploaded size and SHA-256, then publish the complete file at its destination.", false,
+            Json.obj("upload_id", STR), "upload_id");
+        add(out, "cancel_file_upload", "Discard the staging file and metadata for one unfinished upload.", false, Json.obj("upload_id", STR), "upload_id");
+        add(out, "get_package_info", "Inspect one installed package's version, requested permissions, signing fingerprints, APK paths, and split names.", true,
+            Json.obj("package", STR), "package");
+        add(out, "inspect_apk", "Inspect Android package metadata for a standalone or base APK in workspace or storage.", true,
+            Json.obj("root", localRoot, "path", STR), "path");
+        add(out, "export_package", "Copy the installed base and split APKs of one package into a new workspace folder.", false,
+            Json.obj("package", STR, "path", STR), "package", "path");
+        add(out, "install_package", "Install one standalone APK from shared storage through Shizuku. Checks the requested package and optional SHA-256. Replacement requires replace=true.", false,
+            Json.obj("package", STR, "path", STR, "replace", BOOL, "test_only", BOOL, "sha256", STR), "package", "path");
+        add(out, "restart_app", "Force-stop and relaunch the exact installed package through Shizuku.", false, Json.obj("package", STR), "package");
+        add(out, "read_logcat", "Read bounded Android logs for one PID or running app main process through Shizuku.", true,
+            Json.obj("package", STR, "pid", INT, "buffer", choice("main", "system", "crash"), "priority", choice("V", "D", "I", "W", "E", "F"), "limit", INT));
+        add(out, "get_app_exit_history", "Read recent exit reasons for one package. Other packages require Shizuku.", true, Json.obj("package", STR), "package");
+        add(out, "get_app_memory", "Read a bounded Android meminfo report for one package through Shizuku.", true, Json.obj("package", STR), "package");
+        JSONObject selector = Json.obj("package", STR, "view_id", STR, "text_contains", STR, "description_contains", STR, "limit", INT);
+        add(out, "find_nodes", "Find visible accessibility nodes by package, view ID, text, or content description.", true, selector);
+        add(out, "wait_for_node", "Wait for an accessibility selector to match a visible node, up to 20 seconds.", true,
+            Json.obj("package", STR, "view_id", STR, "text_contains", STR, "description_contains", STR, "limit", INT, "timeout_ms", INT));
         return out;
     }
     private static JSONObject choice(String... values) { return Json.obj("type", "string", "enum", Json.arr((Object[]) values)); }
@@ -118,6 +158,37 @@ final class Tools implements McpServer.Backend {
         ScreenService service = ScreenService.live;
         if (service == null) throw new IllegalStateException("Enable Android MCP in Android Accessibility settings first.");
         return service;
+    }
+    private JSONObject fileInspect(String name, JSONObject a, String root, String path) throws Exception {
+        String op = name.equals("stat_path") ? "stat" : name.equals("hash_file") ? "hash" : "chunk";
+        int offset = num(a, "offset", 0, 0, Integer.MAX_VALUE);
+        int length = num(a, "length", ChunkFiles.CHUNK, 1, ChunkFiles.CHUNK);
+        if (!root.equals("workspace")) return files.direct(op, a);
+        String backend = str(a, "backend", "auto");
+        if (!backend.equals("auto") && !backend.equals("app")) throw new IllegalArgumentException("Workspace uses the app backend");
+        java.io.File file = files.file(path);
+        if (op.equals("stat")) return ChunkFiles.stat(file);
+        if (op.equals("hash")) return Json.obj("path", file.getPath(), "size_bytes", file.length(), "sha256", ChunkFiles.sha256(file));
+        return ChunkFiles.read(file, offset, length);
+    }
+    private JSONObject findNodes(JSONObject a, int timeout) throws Exception {
+        String pkg = str(a, "package", "");
+        String view = str(a, "view_id", "");
+        String text = str(a, "text_contains", "");
+        String desc = str(a, "description_contains", "");
+        if (pkg.isEmpty() && view.isEmpty() && text.isEmpty() && desc.isEmpty()) throw new IllegalArgumentException("Provide at least one selector field");
+        int limit = num(a, "limit", 20, 1, 100);
+        long start = android.os.SystemClock.elapsedRealtime();
+        while (true) {
+            JSONObject found = screen().findNodes(pkg, view, text, desc, limit);
+            long elapsed = android.os.SystemClock.elapsedRealtime() - start;
+            if (found.getBoolean("matched") || elapsed >= timeout) {
+                found.put("elapsed_ms", elapsed);
+                found.put("timed_out", timeout > 0 && !found.getBoolean("matched"));
+                return found;
+            }
+            Thread.sleep(Math.min(200, timeout - elapsed));
+        }
     }
     private void validate(String name, JSONObject args) throws Exception {
         JSONObject schema = null; JSONArray all = catalog();
@@ -159,6 +230,8 @@ final class Tools implements McpServer.Backend {
         }
         switch (name) {
             case "get_capabilities": value = Json.obj("android", Build.VERSION.RELEASE, "sdk", Build.VERSION.SDK_INT,
+                "version", BuildConfig.VERSION_NAME, "tool_count", catalog().length(),
+                "file_uploads", Json.obj("roots", Json.arr("workspace", "storage"), "max_file_bytes", ChunkFiles.MAX_FILE, "max_chunk_bytes", ChunkFiles.CHUNK),
                 "accessibility", ScreenService.live != null, "screenshots", ScreenService.live != null && Build.VERSION.SDK_INT >= 30,
                 "shizukuRunning", state.priv.available(), "shizukuGranted", state.priv.ready(), "rootGranted", state.priv.root,
                 "shellEnabled", state.prefs.getBoolean("shell", false), "notificationAccess", NoticeService.live != null,
@@ -209,6 +282,22 @@ final class Tools implements McpServer.Backend {
                 if (vib == null || !vib.hasVibrator()) throw new IllegalStateException("Device has no vibrator");
                 vib.vibrate(VibrationEffect.createOneShot(num(a, "duration", 100, 10, 2000), VibrationEffect.DEFAULT_AMPLITUDE)); value = Json.obj("success", true); break;
             case "get_logs": value = Json.obj("logs", state.logs()); break;
+            case "stat_path": case "hash_file": case "read_file_chunk": value = fileInspect(name, a, root, path); break;
+            case "begin_file_upload": value = uploads.begin(root, path, num(a, "size_bytes", 0, 0, ChunkFiles.MAX_FILE), a.getString("sha256"), a.optBoolean("overwrite")); break;
+            case "list_file_uploads": value = uploads.list(); break;
+            case "write_file_chunk": value = uploads.write(a.getString("upload_id"), num(a, "offset", 0, 0, ChunkFiles.MAX_FILE), a.getString("data")); break;
+            case "finish_file_upload": value = uploads.finish(a.getString("upload_id")); break;
+            case "cancel_file_upload": value = uploads.cancel(a.getString("upload_id")); break;
+            case "get_package_info": value = apps.packageInfo(a.getString("package")); break;
+            case "inspect_apk": value = apps.inspectApk(root, path); break;
+            case "export_package": value = apps.exportPackage(a.getString("package"), path); break;
+            case "install_package": value = apps.installPackage(a.getString("package"), path, a.optBoolean("replace"), a.optBoolean("test_only"), str(a, "sha256", "")); break;
+            case "restart_app": value = apps.restart(a.getString("package")); break;
+            case "read_logcat": value = apps.logs(str(a, "package", ""), num(a, "pid", 0, 1, Integer.MAX_VALUE), str(a, "buffer", "main"), str(a, "priority", "I"), num(a, "limit", 200, 1, 1000)); break;
+            case "get_app_exit_history": value = apps.exitHistory(a.getString("package")); break;
+            case "get_app_memory": value = apps.memory(a.getString("package")); break;
+            case "find_nodes": value = findNodes(a, 0); break;
+            case "wait_for_node": value = findNodes(a, num(a, "timeout_ms", 5000, 1, 20000)); break;
             default: throw new IllegalArgumentException("Unknown tool");
         }
         JSONObject obj = value instanceof JSONObject ? (JSONObject) value : Json.obj("data", value);

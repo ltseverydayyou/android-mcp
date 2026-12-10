@@ -8,16 +8,18 @@ import static org.junit.Assert.*;
 public class VideoToolsTest {
     @Test public void catalogHasAllSixVideoTools() throws Exception {
         JSONArray catalog = Tools.catalog();
+        java.util.Set<String> names = new java.util.HashSet<>();
         int count = 0;
         for (int i = 0; i < catalog.length(); i++) {
             JSONObject tool = catalog.getJSONObject(i);
-            if (VideoTools.handles(tool.getString("name"))) {
+            String name = tool.getString("name");
+            assertTrue("Duplicate tool: " + name, names.add(name));
+            if (VideoTools.handles(name)) {
                 count++;
                 assertFalse(tool.getJSONObject("inputSchema").getBoolean("additionalProperties"));
             }
         }
         assertEquals(6, count);
-        assertEquals(35, catalog.length());
     }
     @Test public void motionReportsCorrectBoundingBoxAndMask() throws Exception {
         int[] a = {0xff000000, 0xff000000, 0xff000000, 0xff000000, 0xff000000, 0xff000000};

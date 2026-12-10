@@ -46,6 +46,9 @@ final class FileOps {
         String path = req.getString("path");
         File file = resolve(base, path);
         String op = req.getString("op");
+        if (op.equals("stat")) return ChunkFiles.stat(file);
+        if (op.equals("hash")) return Json.obj("path", file.getPath(), "size_bytes", file.length(), "sha256", ChunkFiles.sha256(file));
+        if (op.equals("chunk")) return ChunkFiles.read(file, req.getInt("offset"), req.getInt("length"));
         if (op.equals("delete")) {
             File input = new File(path);
             File raw = input.isAbsolute() || path.startsWith("/") ? input : new File(base, path);

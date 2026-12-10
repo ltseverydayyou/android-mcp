@@ -45,6 +45,21 @@ public final class ScreenService extends AccessibilityService {
         return Json.obj("nodes", out, "truncated", out.length() >= limit,
             "hint", "Use nodeId immediately; refresh after any screen change. Password field text is omitted.");
     }
+    JSONObject findNodes(String pkg, String view, String text, String desc, int limit) throws Exception {
+        JSONObject screen = snapshot(500);
+        JSONArray out = new JSONArray();
+        JSONArray rows = screen.getJSONArray("nodes");
+        boolean more = false;
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject node = rows.getJSONObject(i);
+            if (!pkg.isEmpty() && !pkg.equals(node.optString("package"))) continue;
+            if (!view.isEmpty() && !view.equals(node.optString("viewId"))) continue;
+            if (!node.optString("text").contains(text) || !node.optString("description").contains(desc)) continue;
+            if (out.length() == limit) { more = true; break; }
+            out.put(node);
+        }
+        return Json.obj("matched", out.length() > 0, "nodes", out, "truncated", more || screen.optBoolean("truncated"));
+    }
     private void walk(AccessibilityNodeInfo node, String id, int depth, int max, JSONArray out) {
         try {
             if (out.length() >= max || depth > 30) return;
