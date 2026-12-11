@@ -101,6 +101,23 @@ public final class RuntimeKeysTest {
         assertNotEquals(first, values.get("runtimeKeySealed"));
     }
 
+    @Test public void importedCredentialUsesEncryptedStorage() throws Exception {
+        byte[] file = (SECRET + "\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        keys.configure(true, RuntimeKeys.readCredential(new java.io.ByteArrayInputStream(file)));
+        assertEquals(SECRET, keys.resolve(""));
+        assertFalse(values.get("runtimeKeySealed").toString().contains(SECRET));
+    }
+
+    @Test public void credentialImportRejectsMultipleLinesAndOversizedFiles() {
+        byte[] lines = "first\nsecond".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        assertThrows(IllegalArgumentException.class,
+            () -> RuntimeKeys.readCredential(new java.io.ByteArrayInputStream(lines)));
+        byte[] oversized = new byte[8193];
+        java.util.Arrays.fill(oversized, (byte) 'a');
+        assertThrows(IllegalArgumentException.class,
+            () -> RuntimeKeys.readCredential(new java.io.ByteArrayInputStream(oversized)));
+    }
+
     @Test public void tamperedCiphertextIsRejectedAndCleared() throws Exception {
         keys.configure(true, SECRET);
         String[] parts = values.get("runtimeKeySealed").toString().split(":");
@@ -108,7 +125,7 @@ public final class RuntimeKeysTest {
         bytes[0] ^= 1;
         values.put("runtimeKeySealed", parts[0] + ":" + parts[1] + ":" + Base64.getEncoder().encodeToString(bytes));
         IllegalStateException error = assertThrows(IllegalStateException.class, () -> keys.resolve(""));
-        assertTrue(error.getMessage().contains("Paste your key again"));
+        assertTrue(error.getMessage().contains("Import it again"));
         assertFalse(keys.saved());
     }
 

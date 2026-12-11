@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const native=window.AndroidMcp;
-let ready=false,last=null,timer,keyBusy=false,termBusy=false;
+let ready=false,last=null,timer,tunnelBusy=false,termBusy=false;
 let extDirty=false,extRead=false;
 let current='server',pageAnims=[],navAnim,navPos=null,turn=0,motion='full',capKey='';
 const reduce=window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -38,7 +38,7 @@ function enterPage(el,dir){
 function config(){return {port:Number($('port').value),lan:$('lan').checked,profile:$('profile').value.trim(),tunnelId:$('tunnelId').value.trim(),accent:$('accent').value,host:$('host').value.trim()||'127.0.0.1'};}
 function act(name){
  if(!native){showMessage('Open this interface inside the Android MCP app.');return;}
- if(name==='startTunnel'&&keyBusy)return;
+ if(name==='startTunnel'&&tunnelBusy)return;
  if(['termuxTest','termuxRetry','termuxApiTest','termuxExternalRead','termuxExternal'].includes(name)){
   if(termBusy)return;
   termBusy=true;updateTermux();
@@ -47,10 +47,8 @@ function act(name){
  if(name==='termuxExternal')data.enabled=$('termuxExternal').checked;
  if(name==='startTunnel'){
   if(!data.tunnelId){showMessage('Paste your tunnel ID first.');$('tunnelId').focus();return;}
-  if(!$('key').value.trim()&&!(last&&last.hasRuntimeKey)){showMessage('Paste a runtime API key first.');$('key').focus();return;}
-  data.key=$('key').value;
-  keyBusy=true;
-  updateKey();
+  tunnelBusy=true;
+  document.querySelector('[data-action="startTunnel"]').disabled=true;
  }
  native.act(name,JSON.stringify(data));
 }
@@ -113,36 +111,9 @@ document.addEventListener('pointerdown',event=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden){++turn;stopPages();document.querySelectorAll('.app-view').forEach(el=>el.classList.toggle('active',el.id==='view-'+current));if(navAnim)navAnim.cancel();}});
 $('privFiles').addEventListener('change',()=>{if(native)native.act('privFiles',JSON.stringify({enabled:$('privFiles').checked}));});
 $('fileMode').addEventListener('change',()=>{if(native)native.act('fileMode',JSON.stringify({mode:$('fileMode').value}));});
-$('saveKey').addEventListener('change',()=>{
- if(!native){$('saveKey').checked=false;showMessage('Open this interface inside the Android MCP app.');return;}
- keyBusy=true;
- updateKey();
- native.act('saveRuntimeKey',JSON.stringify({enabled:$('saveKey').checked,key:$('key').value}));
-});
-$('showKey').addEventListener('click',()=>{
- const show=$('key').type==='password';
- $('key').type=show?'text':'password';
- $('showKey').textContent=show?'Hide':'Show';
- $('showKey').setAttribute('aria-pressed',String(show));
-});
-function updateKey(){
- $('saveKey').disabled=keyBusy;
- $('key').disabled=keyBusy;
- $('showKey').disabled=keyBusy;
- document.querySelector('[data-action="startTunnel"]').disabled=keyBusy;
- const saved=!!(last&&last.hasRuntimeKey);
- $('key').placeholder=saved?'Saved on this phone · paste to replace':'Paste runtime API key';
- $('keyState').textContent=keyBusy?'Please wait…':saved?'Saved on this phone':last&&last.saveRuntimeKey?'Will save when you connect':'Not saved';
- $('keyState').classList.toggle('good',saved);
- $('keyNote').textContent=last&&last.saveRuntimeKey
-  ?'Your key is encrypted on this phone so you can reconnect after closing the app. Switch this off to delete the saved copy.'
-  :'Your key is used for this connection only. Paste it again after stopping the tunnel or restarting the app.';
-}
-function keyActionDone(accepted){
- keyBusy=false;
- if(accepted){$('key').value='';$('key').type='password';$('showKey').textContent='Show';$('showKey').setAttribute('aria-pressed','false');}
+function tunnelActionDone(){
+ tunnelBusy=false;
  if(native)renderState(JSON.parse(native.state()));
- else updateKey();
 }
 function applyAccent(hex){
  const root=document.documentElement,n=parseInt(hex.slice(1),16);
@@ -159,15 +130,15 @@ function renderState(s){
  last=s;
  if(!ready){$('port').value=s.port;$('lan').checked=s.lan;$('profile').value=s.profile;$('tunnelId').value=s.tunnelId;$('accent').value=s.accent;applyAccent(s.accent);ready=true;}
  if(motion!==(s.motion||'full'))applyMotion(s.motion||'full');
- if(!keyBusy)$('saveKey').checked=!!s.saveRuntimeKey;
- updateKey();
+ document.querySelector('[data-action="startTunnel"]').disabled=tunnelBusy;
+ document.querySelector('[data-action="removeCredential"]').hidden=!s.hasRuntimeKey;
  $('version').textContent='v'+s.version;
  $('topStatus').textContent=s.running?'Running':'Stopped';$('statusDot').classList.toggle('online',s.running);
  $('serverState').textContent=s.running?'Running':'Stopped';$('serverBadge').textContent=s.running?'RUNNING':'STOPPED';$('serverBadge').classList.toggle('good',s.running);
  document.querySelectorAll('[data-action="start"]').forEach(el=>el.disabled=!!s.running);
  document.querySelectorAll('[data-action="stop"]').forEach(el=>el.disabled=!s.running);
  document.querySelectorAll('[data-action="stopTunnel"]').forEach(el=>el.disabled=!s.running||s.tunnel==='Stopped');
- document.querySelector('[data-action="startTunnel"]').textContent=keyBusy?'Please wait…':s.tunnel==='Connected'?'Reconnect tunnel':'Start server & tunnel';
+ document.querySelector('[data-action="startTunnel"]').textContent=tunnelBusy?'Please wait…':s.tunnel==='Connected'?'Reconnect tunnel':'Start server & tunnel';
  $('tunnelState').textContent=s.tunnel;$('tunnelDetail').textContent=s.tunnel;$('tunnelBadge').textContent=s.tunnel.toUpperCase();$('tunnelBadge').classList.toggle('good',s.tunnel==='Connected');$('tunnelDot').classList.toggle('online',s.tunnel==='Connected');
  $('callCount').textContent=s.calls;$('toolCount').textContent=s.tools;
  $('endpoint').textContent='http://'+(s.lan?'PHONE_LAN_IP':'127.0.0.1')+':'+s.port+'/mcp';
@@ -213,4 +184,4 @@ function renderTools(list){
 }
 if(native){try{renderState(JSON.parse(native.state()));renderTools(JSON.parse(native.tools()));}catch(e){showMessage(e.message);}}
 applyMotion(last&&last.motion||'full');requestAnimationFrame(()=>{moveNav(false);enterPage($('view-server'),1);});
-window.renderState=renderState;window.showMessage=showMessage;window.keyActionDone=keyActionDone;window.termuxTestDone=termuxTestDone;window.termuxSettingsDone=termuxSettingsDone;
+window.renderState=renderState;window.showMessage=showMessage;window.tunnelActionDone=tunnelActionDone;window.termuxTestDone=termuxTestDone;window.termuxSettingsDone=termuxSettingsDone;

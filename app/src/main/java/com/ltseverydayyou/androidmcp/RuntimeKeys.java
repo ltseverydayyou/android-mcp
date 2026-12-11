@@ -3,6 +3,8 @@ package com.ltseverydayyou.androidmcp;
 import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.Base64;
@@ -39,7 +41,7 @@ final class RuntimeKeys {
 
     synchronized String resolve(String typed) throws Exception {
         if (typed != null && !typed.trim().isEmpty()) return typed.trim();
-        if (!saved()) throw new IllegalArgumentException("Paste a runtime API key first.");
+        if (!saved()) throw new IllegalArgumentException("Import a tunnel credential from Connection status.");
         try {
             String[] parts = prefs.getString(VALUE, "").split(":", -1);
             if (parts.length != 3 || !"1".equals(parts[0])) throw new IllegalArgumentException();
@@ -51,8 +53,23 @@ final class RuntimeKeys {
             return new String(cipher.doFinal(Base64.getDecoder().decode(parts[2])), StandardCharsets.UTF_8);
         } catch (Exception e) {
             prefs.edit().remove(VALUE).commit();
-            throw new IllegalStateException("The saved runtime key couldn't be read. Paste your key again.");
+            throw new IllegalStateException("The saved tunnel credential could not be read. Import it again.");
         }
+    }
+
+    static String readCredential(InputStream input) throws IOException {
+        if (input == null) throw new IOException("Credential file unavailable");
+        byte[] bytes = new byte[8193];
+        int size = 0;
+        while (size < bytes.length) {
+            int read = input.read(bytes, size, bytes.length - size);
+            if (read < 0) break;
+            size += read;
+        }
+        String key = new String(bytes, 0, size, StandardCharsets.UTF_8).trim();
+        if (size == bytes.length || !key.matches("[\\x21-\\x7e]+"))
+            throw new IllegalArgumentException("Select a text file containing one tunnel runtime credential.");
+        return key;
     }
 
     private String seal(String key) throws Exception {

@@ -25,6 +25,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -34,6 +35,7 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     static volatile boolean foreground;
     private static final String ORIGIN = "https://android-mcp.local";
+    private static final int REQUEST_TUNNEL_CREDENTIAL = 21;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private WebView web;
@@ -134,7 +136,7 @@ public final class MainActivity extends Activity {
             main.post(() -> {
                 if (closed) return;
                 try { handle(action, new JSONObject(json == null ? "{}" : json)); }
-                catch (Throwable e) { message(String.valueOf(e.getMessage())); if ("startTunnel".equals(action) || "saveRuntimeKey".equals(action)) finishKey(false); }
+                catch (Throwable e) { message(String.valueOf(e.getMessage())); if ("startTunnel".equals(action)) finishTunnelAction(); }
             });
         }
     }
@@ -146,8 +148,22 @@ public final class MainActivity extends Activity {
             case "startTunnel":
                 save(data);
                 if (state.prefs.getString("tunnelId", "").isEmpty()) throw new IllegalArgumentException("Paste your tunnel ID first.");
-                keyAction(data, true); return;
-            case "saveRuntimeKey": keyAction(data, false); return;
+                startTunnel(); return;
+            case "importCredential":
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("text/plain")
+                    .addCategory(Intent.CATEGORY_OPENABLE), REQUEST_TUNNEL_CREDENTIAL);
+                return;
+            case "removeCredential":
+                work.execute(() -> {
+                    try {
+                        state.keys.configure(false, "");
+                        message("Saved tunnel credential removed");
+                    } catch (Exception e) {
+                        message("The saved tunnel credential could not be removed.");
+                    }
+                    main.post(this::finishTunnelAction);
+                });
+                return;
             case "stopTunnel": if (BridgeService.live != null) service(BridgeService.STOP_TUNNEL, null); break;
             case "shell": state.prefs.edit().putBoolean("shell", data.optBoolean("enabled")).apply(); message(data.optBoolean("enabled") ? "Shell commands enabled" : "Shell commands disabled"); break;
             case "termux": state.prefs.edit().putBoolean("termux", data.optBoolean("enabled")).apply(); message(data.optBoolean("enabled") ? "Termux support enabled" : "Termux support disabled"); break;
@@ -212,7 +228,6 @@ public final class MainActivity extends Activity {
                 String host = data.optString("host", "127.0.0.1");
                 if (!host.matches("[A-Za-z0-9.:-]{1,100}")) throw new IllegalArgumentException("Invalid host");
                 copy(Json.obj("mcpServers", Json.obj("android", Json.obj("url", "http://" + host + ":" + state.port() + "/mcp", "headers", Json.obj("Authorization", "Bearer " + state.token())))).toString(2)); break;
-            case "keys": open("https://platform.openai.com/api-keys"); break;
             case "tunnels": open("https://platform.openai.com/settings/organization/tunnels"); break;
             case "plugins": open("https://chatgpt.com"); break;
             case "releases": open("https://gitlab.com/ltseverydayyou/android-mcp/-/releases"); break;
@@ -284,32 +299,25 @@ public final class MainActivity extends Activity {
             main.removeCallbacks(poll); main.post(poll);
         }
     }
-    private void keyAction(JSONObject data, boolean connect) {
+    private void startTunnel() {
         work.execute(() -> {
             try {
-                if (connect) {
-                    String key = state.keys.resolve(data.optString("key", ""));
-                    state.keys.remember(key);
-                    main.post(() -> {
-                        if (closed) return;
-                        try { service(BridgeService.TUNNEL, key); finishKey(true); }
-                        catch (Exception e) { message("Couldn't start the tunnel. Please try again."); finishKey(false); }
-                    });
-                } else {
-                    state.keys.configure(data.optBoolean("enabled"), data.optString("key", ""));
-                    message(!state.keys.enabled() ? "Saved runtime key removed" : state.keys.saved() ? "Runtime key saved on this phone" : "Your key will be saved when you connect");
-                    main.post(() -> finishKey(false));
-                }
+                String key = state.keys.resolve("");
+                main.post(() -> {
+                    if (closed) return;
+                    try { service(BridgeService.TUNNEL, key); }
+                    catch (Exception e) { message("The tunnel could not start. Please try again."); }
+                    finally { finishTunnelAction(); }
+                });
             } catch (Exception e) {
-                message(connect && e instanceof IllegalArgumentException ? e.getMessage()
-                    : connect && e instanceof IllegalStateException ? e.getMessage() : "Couldn't save the runtime key. Please try again.");
-                main.post(() -> finishKey(false));
+                message(e.getMessage());
+                main.post(this::finishTunnelAction);
             }
         });
     }
-    private void finishKey(boolean accepted) {
+    private void finishTunnelAction() {
         if (closed) return;
-        web.evaluateJavascript("window.keyActionDone&&keyActionDone(" + accepted + ");", null);
+        web.evaluateJavascript("window.tunnelActionDone&&tunnelActionDone();", null);
         main.removeCallbacks(poll); main.post(poll);
     }
     private void openAccessibility() {
@@ -328,6 +336,21 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQUEST_TUNNEL_CREDENTIAL && result == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            work.execute(() -> {
+                try (InputStream input = getContentResolver().openInputStream(uri)) {
+                    state.keys.configure(true, RuntimeKeys.readCredential(input));
+                    message("Tunnel credential saved on this phone");
+                } catch (IllegalArgumentException e) {
+                    message(e.getMessage());
+                } catch (Exception e) {
+                    message("The tunnel credential could not be imported.");
+                }
+                main.post(this::finishTunnelAction);
+            });
+            return;
+        }
         if (request == 20 && result == RESULT_OK && data != null && data.getData() != null) {
             try {
                 Uri uri = data.getData();

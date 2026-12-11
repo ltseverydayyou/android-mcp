@@ -67,7 +67,7 @@ final class AppState {
             "shell", prefs.getBoolean("shell", false), "files", prefs.getString("tree", "").length() > 0,
             "allFiles", FileStore.allAccess(ctx), "privFiles", prefs.getBoolean("privFiles", false), "fileMode", prefs.getString("fileMode", "auto"),
             "profile", prefs.getString("profile", "android-mcp"), "tunnelId", prefs.getString("tunnelId", ""),
-            "saveRuntimeKey", keys.enabled(), "hasRuntimeKey", keys.saved(),
+            "hasRuntimeKey", keys.saved(),
             "termux", termux.status(), "motion", prefs.getString("motion", "full"),
             "accent", prefs.getString("accent", "#3b82f6"), "error", error,
             "tools", Tools.catalog().length(), "logs", logs());

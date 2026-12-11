@@ -60,12 +60,12 @@ All-files permission does not grant access to other apps' private data, and some
 ## Connect with ChatGPT
 
 1. Open Android MCP and go to **ChatGPT Tunnel**.
-2. Create a tunnel and a runtime API key from your OpenAI Platform account using the app's links.
-3. Paste the `tunnel_…` ID and runtime key. Tap **Start server & tunnel**.
+2. Create a tunnel in [OpenAI Platform](https://platform.openai.com/settings/organization/tunnels) and enter its `tunnel_…` ID.
+3. Tap **Start server & tunnel**.
 4. Wait for **Connected**. Readiness is checked against the official tunnel client's `/readyz` endpoint.
 5. In ChatGPT, create a custom MCP plugin using **Tunnel**, select that same tunnel, and use **No Auth**. Review the capabilities and connect it.
 
-**Save runtime key on this phone** is off by default. With saving off, the runtime key stays in memory for the running connection and you paste it again after stopping. Turn saving on in the Tunnel tab to keep an AES-GCM encrypted copy protected by Android Keystore. The interface only reports whether a key is saved; it never receives the saved plaintext. You can then reconnect with the key field empty. Pasting a new key replaces the saved one when connecting. Switching saving off removes the saved copy without stopping an existing connection. App backups are disabled and runtime keys are excluded from logs.
+Android MCP reuses previously saved credentials. For a fresh install or to replace a credential, use **Import tunnel credential** under **Connection status** and select a local plain-text file containing the restricted OpenAI runtime credential. The app encrypts its copy with Android Keystore. The source file stays where you selected it.
 
 The tunnel retries dropped connections with bounded backoff while the service is active. OEM battery cleaners can still stop the app; allow unrestricted battery use and keep its foreground notification enabled.
 
@@ -137,7 +137,7 @@ For a signed release, set `ANDROID_KEYSTORE` to the private keystore path, `ANDR
 python3 scripts/build-release.py
 ```
 
-The release output is `release/AndroidMcp-v1.2.0.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Debug builds use the separate `com.ltseverydayyou.androidmcp.debug` package so they can be installed alongside a release. Keep the same private signing key for release updates.
+The release output is `release/AndroidMcp-v1.2.1.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Debug builds use the separate `com.ltseverydayyou.androidmcp.debug` package so they can be installed alongside a release. Keep the same private signing key for release updates.
 
 GitLab CI verifies regular commits. A manually triggered pipeline with `PUBLISH_RELEASE=1` builds, verifies, signs, uploads to the generic package registry and creates a GitLab release. Supply the signing keystore as `ANDROID_KEYSTORE_B64` and both passwords as private CI variables. Prefer masked, hidden and protected project variables. The release job uses GitLab's job token for package upload and release publishing.
 

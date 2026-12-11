@@ -1,0 +1,1 @@
+The ChatGPT Tunnel screen now takes the tunnel ID directly and reuses the saved runtime credential. A fresh install can import a credential file through Connection status. Android Keystore protects the saved copy.
