@@ -143,7 +143,9 @@ public final class ScreenService extends AccessibilityService {
             case "recents": id = GLOBAL_ACTION_RECENTS; break;
             case "notifications": id = GLOBAL_ACTION_NOTIFICATIONS; break;
             case "quick_settings": id = GLOBAL_ACTION_QUICK_SETTINGS; break;
-            case "lock": id = GLOBAL_ACTION_LOCK_SCREEN; break;
+            case "lock":
+                if (Build.VERSION.SDK_INT < 28) throw new IllegalStateException("Screen lock requires Android 9 or later.");
+                id = GLOBAL_ACTION_LOCK_SCREEN; break;
             case "power_dialog": id = GLOBAL_ACTION_POWER_DIALOG; break;
             default: throw new IllegalArgumentException("Unknown global action");
         }

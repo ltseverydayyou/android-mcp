@@ -14,7 +14,7 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 final class TunnelClient {
-    static final String VERSION = "0.0.12";
+    static final String VERSION = "0.0.23";
     private static final Pattern PROFILE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
     private static final Pattern TUNNEL_ID = Pattern.compile("tunnel_[0-9a-f]{32}");
 
@@ -42,10 +42,6 @@ final class TunnelClient {
         return new File(profilesDirectory(context), profile + ".yaml");
     }
 
-    static int healthPort(int bridgePort) {
-        return bridgePort < 65535 ? bridgePort + 1 : 16385;
-    }
-
     static String validate(String profile, String tunnelId) {
         if (!PROFILE.matcher(profile).matches()) {
             return "Profile must be 1–64 letters, numbers, dots, underscores, or hyphens.";
@@ -68,14 +64,8 @@ final class TunnelClient {
             "--profile-dir", profiles.getAbsolutePath(),
             "--tunnel-id", tunnelId,
             "--mcp-server-url", "http://127.0.0.1:" + bridgePort + "/mcp",
-            "--health-listen-addr", "127.0.0.1:" + healthPort(bridgePort),
+            "--health-listen-addr", "127.0.0.1:0",
             "--force"
-        ));
-    }
-
-    static Result doctor(Context context, String profile, String runtimeKey) throws Exception {
-        return run(context, runtimeKey, Arrays.asList(
-            "doctor", "--profile-file", profileFile(context, profile).getAbsolutePath(), "--explain"
         ));
     }
 
@@ -84,7 +74,9 @@ final class TunnelClient {
         String profile,
         String runtimeKey,
         String controlPlaneProxy,
-        File trustBundle
+        File trustBundle,
+        File healthFile,
+        String token
     ) {
         File executable = binary(context);
         if (!executable.isFile()) {
@@ -95,7 +87,10 @@ final class TunnelClient {
         command.add("run");
         command.add("--profile-file");
         command.add(profileFile(context, profile).getAbsolutePath());
+        command.addAll(Arrays.asList("--health.url-file", healthFile.getAbsolutePath(),
+            "--mcp.oauth-discovery=disabled", "--mcp.extra-headers", "Authorization: env:ANDROID_MCP_AUTH"));
         ProcessBuilder builder = prepare(context, runtimeKey, command);
+        builder.environment().put("ANDROID_MCP_AUTH", "Bearer " + token);
         builder.environment().put("CONTROL_PLANE_HTTP_PROXY", controlPlaneProxy);
         builder.environment().put("CA_BUNDLE", trustBundle.getAbsolutePath());
         return builder;
@@ -118,16 +113,19 @@ final class TunnelClient {
         guard.setDaemon(true);
         guard.start();
         StringBuilder output = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                output.append(line).append('\n');
-                if (output.length() > 60_000) output.delete(0, output.length() - 45_000);
+        try {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    output.append(line).append('\n');
+                    if (output.length() > 60_000) output.delete(0, output.length() - 45_000);
+                }
             }
+            return new Result(process.waitFor(), output.toString().trim());
+        } finally {
+            guard.interrupt();
+            if (process.isAlive()) process.destroyForcibly();
         }
-        int code = process.waitFor();
-        guard.interrupt();
-        return new Result(code, output.toString().trim());
     }
 
     private static ProcessBuilder prepare(Context context, String runtimeKey, List<String> command) {
@@ -136,10 +134,12 @@ final class TunnelClient {
         builder.redirectErrorStream(true);
         builder.environment().put("HOME", context.getFilesDir().getAbsolutePath());
         builder.environment().put("TMPDIR", context.getCacheDir().getAbsolutePath());
-        builder.environment().remove("OPENAI_API_KEY");
-        if (runtimeKey == null || runtimeKey.isEmpty()) {
-            builder.environment().remove("CONTROL_PLANE_API_KEY");
-        } else {
+        for (String name : new ArrayList<>(builder.environment().keySet())) {
+            if (name.startsWith("CONTROL_PLANE_") || name.startsWith("OPENAI_") || name.startsWith("MCP_")
+                || name.startsWith("TUNNEL_CLIENT_") || name.startsWith("HEALTH_") || name.equals("ANDROID_MCP_AUTH"))
+                builder.environment().remove(name);
+        }
+        if (runtimeKey != null && !runtimeKey.isEmpty()) {
             builder.environment().put("CONTROL_PLANE_API_KEY", runtimeKey);
         }
         return builder;

@@ -118,7 +118,7 @@ public final class RuntimeKeysTest {
             () -> RuntimeKeys.readCredential(new java.io.ByteArrayInputStream(oversized)));
     }
 
-    @Test public void tamperedCiphertextIsRejectedAndCleared() throws Exception {
+    @Test public void tamperedCiphertextIsRejectedWithoutDataLoss() throws Exception {
         keys.configure(true, SECRET);
         String[] parts = values.get("runtimeKeySealed").toString().split(":");
         byte[] bytes = Base64.getDecoder().decode(parts[2]);
@@ -126,14 +126,15 @@ public final class RuntimeKeysTest {
         values.put("runtimeKeySealed", parts[0] + ":" + parts[1] + ":" + Base64.getEncoder().encodeToString(bytes));
         IllegalStateException error = assertThrows(IllegalStateException.class, () -> keys.resolve(""));
         assertTrue(error.getMessage().contains("Import it again"));
-        assertFalse(keys.saved());
+        assertTrue(keys.saved());
     }
 
     @Test public void missingDeviceKeyDoesNotGenerateAReplacementOnRead() throws Exception {
         keys.configure(true, SECRET);
         RuntimeKeys unavailable = new RuntimeKeys(prefs, create -> { assertFalse(create); throw new IllegalStateException(); });
         assertThrows(IllegalStateException.class, () -> unavailable.resolve(""));
-        assertFalse(unavailable.saved());
+        assertTrue(unavailable.saved());
+        assertEquals(SECRET, keys.resolve(""));
         unavailable.configure(false, "");
         assertFalse(unavailable.enabled());
     }

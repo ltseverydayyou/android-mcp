@@ -16,15 +16,13 @@ final class McpServer extends NanoHTTPD {
     }
     static final String VERSION = "2025-11-25";
     private final String token;
-    private final boolean tunnel;
     private final Backend backend;
     private final Semaphore slots = new Semaphore(4);
-    McpServer(String host, int port, String token, boolean tunnel, Backend backend) {
+    McpServer(String host, int port, String token, Backend backend) {
         super(host, port);
         this.token = token;
-        this.tunnel = tunnel;
         this.backend = backend;
-        if (tunnel && !"127.0.0.1".equals(host)) throw new IllegalArgumentException("Tunnel adapter must bind to loopback.");
+        if (token == null || token.isEmpty()) throw new IllegalArgumentException("Connection token required");
     }
     @Override public Response serve(IHTTPSession req) {
         if (req.getHeaders().containsKey("origin")) return reply(Response.Status.FORBIDDEN, "Browser origins are not accepted.");
@@ -32,14 +30,10 @@ final class McpServer extends NanoHTTPD {
             return reply(Response.Status.OK, Json.obj("status", "ready", "server", "android-mcp").toString());
         }
         if (!req.getUri().equals("/mcp")) return reply(Response.Status.NOT_FOUND, "Not found");
-        if (tunnel) {
-            if (!"127.0.0.1".equals(req.getRemoteIpAddress()) && !"::1".equals(req.getRemoteIpAddress())) return reply(Response.Status.FORBIDDEN, "Loopback only");
-        } else {
-            String auth = req.getHeaders().getOrDefault("authorization", "");
-            if (token.isEmpty() || !MessageDigest.isEqual(("Bearer " + token).getBytes(StandardCharsets.UTF_8), auth.getBytes(StandardCharsets.UTF_8))) {
-                Response out = reply(Response.Status.UNAUTHORIZED, "Bearer token required");
-                out.addHeader("WWW-Authenticate", "Bearer realm=\"Android MCP\""); return out;
-            }
+        String auth = req.getHeaders().getOrDefault("authorization", "");
+        if (!MessageDigest.isEqual(("Bearer " + token).getBytes(StandardCharsets.UTF_8), auth.getBytes(StandardCharsets.UTF_8))) {
+            Response out = reply(Response.Status.UNAUTHORIZED, "Bearer token required");
+            out.addHeader("WWW-Authenticate", "Bearer realm=\"Android MCP\""); return out;
         }
         if (req.getMethod() != Method.POST) {
             Response out = reply(Response.Status.METHOD_NOT_ALLOWED, "Use POST for MCP messages");

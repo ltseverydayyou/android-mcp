@@ -62,26 +62,22 @@ All-files permission does not grant access to other apps' private data, and some
 1. Open Android MCP and go to **ChatGPT Tunnel**.
 2. Create a tunnel in [OpenAI Platform](https://platform.openai.com/settings/organization/tunnels) and enter its `tunnel_…` ID.
 3. Tap **Start server & tunnel**.
-4. Wait for **Connected**. Readiness is checked against the official tunnel client's `/readyz` endpoint.
+4. Wait for **Connected**. The client must be ready and have a successful control-plane poll without subsequent failures.
 5. In ChatGPT, create a custom MCP plugin using **Tunnel**, select that same tunnel, and use **No Auth**. Review the capabilities and connect it.
 
 Android MCP reuses previously saved credentials. For a fresh install or to replace a credential, use **Import tunnel credential** under **Connection status** and select a local plain-text file containing the restricted OpenAI runtime credential. The app encrypts its copy with Android Keystore. The source file stays where you selected it.
 
 The tunnel retries dropped connections with bounded backoff while the service is active. OEM battery cleaners can still stop the app; allow unrestricted battery use and keep its foreground notification enabled.
 
-The APK bundles the official [OpenAI tunnel-client 0.0.12](https://github.com/openai/tunnel-client/releases/tag/v0.0.12), verified against a pinned SHA-256 digest. Its Android DNS proxy and system CA export are adapted from Roblox MCP Bridge. TLS verification stays enabled.
+The APK bundles the official [OpenAI tunnel-client 0.0.23](https://github.com/openai/tunnel-client/releases/tag/v0.0.23), verified against a pinned SHA-256 digest. Its Android DNS proxy and system CA export are adapted from Roblox MCP Bridge. TLS verification stays enabled.
 
 ## Connect another MCP client
 
 Start the server, then tap **Copy client config**. Direct access uses Streamable HTTP at `http://127.0.0.1:17890/mcp` with an `Authorization: Bearer …` header. A different machine needs **LAN** enabled and the phone's reachable LAN IP entered under **Client host** before copying the configuration. Keep unencrypted direct HTTP inside a trusted network or a private VPN.
 
-The direct endpoint always requires the private connection token. The unauthenticated ChatGPT adapter binds only to `127.0.0.1` on the next port. Both endpoints reject browser Origin headers. The default ports are:
+Direct and tunnel requests use the same authenticated server. The official client sends the local bearer token only to the loopback MCP endpoint using its [static header support](https://github.com/openai/tunnel-client/blob/v0.0.23/docs/configuration.md#configuration-reference). Browser origins are rejected. Direct mode uses only the configured port (17890 by default). Only the hosted tunnel needs a runtime credential. Its readiness listener uses an automatically allocated loopback port.
 
-| Port | Purpose |
-| --- | --- |
-| 17890 | Authenticated direct MCP endpoint |
-| 17891 | Phone-local tunnel adapter |
-| 17892 | Official tunnel client's health endpoint |
+The WebView loads assets under a SHA-256 path. **Setup / Clear interface cache** rotates the path without deleting settings or interrupting the server.
 
 The server supports MCP protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, and `2025-11-25`. It uses JSON responses to HTTP POST requests. GET returns 405 because server-initiated SSE streams are not required by these tools. Initialization, ping, tools/list, tools/call, notifications, and bounded error responses are implemented.
 

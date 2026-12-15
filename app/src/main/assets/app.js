@@ -131,6 +131,10 @@ function renderState(s){
  if(!ready){$('port').value=s.port;$('lan').checked=s.lan;$('profile').value=s.profile;$('tunnelId').value=s.tunnelId;$('accent').value=s.accent;applyAccent(s.accent);ready=true;}
  if(motion!==(s.motion||'full'))applyMotion(s.motion||'full');
  document.querySelector('[data-action="startTunnel"]').disabled=tunnelBusy;
+ const active=!['Stopped','Error'].includes(s.tunnel);
+ $('credentialState').textContent=s.hasRuntimeKey?'Credential saved on this phone.':'Import a runtime credential for hosted tunnels.';
+ document.querySelector('[data-action="importCredential"]').disabled=active;
+ document.querySelector('[data-action="removeCredential"]').disabled=active;
  document.querySelector('[data-action="removeCredential"]').hidden=!s.hasRuntimeKey;
  $('version').textContent='v'+s.version;
  $('topStatus').textContent=s.running?'Running':'Stopped';$('statusDot').classList.toggle('online',s.running);

@@ -22,8 +22,8 @@ public final class BridgeService extends Service {
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private AppState state;
     private McpServer server;
-    private McpServer adapter;
     private TunnelRunner tunnel;
+    private final java.util.concurrent.atomic.AtomicInteger generation = new java.util.concurrent.atomic.AtomicInteger();
     private PowerManager.WakeLock wake;
     private volatile boolean stopped;
 
@@ -36,18 +36,31 @@ public final class BridgeService extends Service {
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(1, notification());
         String action = intent.getAction();
-        if (STOP_TUNNEL.equals(action)) { if (tunnel != null) tunnel.close(); return START_NOT_STICKY; }
-        String key = intent.getStringExtra("key"); intent.removeExtra("key");
+        boolean connect = TUNNEL.equals(action);
+        int request = connect || STOP_TUNNEL.equals(action) ? generation.incrementAndGet() : generation.get();
         work.execute(() -> {
             try {
-                startServer();
-                if (TUNNEL.equals(action) && !stopped) {
-                    if (tunnel == null) tunnel = new TunnelRunner(this);
-                    tunnel.start(state.prefs.getString("profile", "android-mcp"), state.prefs.getString("tunnelId", ""), key, state.port() + 1);
+                if (stopped) return;
+                if (STOP_TUNNEL.equals(action)) {
+                    synchronized (this) { if (tunnel != null) tunnel.close(); }
+                    if (!state.running) stopSelfResult(startId);
+                    return;
                 }
-            } catch (Throwable e) {
+                startServer();
+                if (connect && request == generation.get() && !stopped) {
+                    String key = state.keys.resolve("");
+                    synchronized (this) {
+                        if (stopped || request != generation.get()) return;
+                        if (tunnel != null) tunnel.close();
+                        tunnel = new TunnelRunner(this);
+                        tunnel.start(state.prefs.getString("profile", "android-mcp"), state.prefs.getString("tunnelId", ""), key, state.port());
+                    }
+                }
+            } catch (Exception e) {
+                if (stopped || request != generation.get()) return;
                 state.error = Json.clip(String.valueOf(e.getMessage()), 500); state.log("Error: " + state.error);
-                if (!state.running) stopSelf();
+                if (connect && (tunnel == null || !tunnel.running())) state.tunnel = "Error";
+                if (!state.running) stopSelfResult(startId);
             }
         });
         return START_NOT_STICKY;
@@ -55,16 +68,15 @@ public final class BridgeService extends Service {
     private synchronized void startServer() throws Exception {
         if (stopped || state.running) return;
         Tools tools = new Tools(this);
-        server = new McpServer(state.lan() ? "0.0.0.0" : "127.0.0.1", state.port(), state.token(), false, tools);
+        server = new McpServer(state.lan() ? "0.0.0.0" : "127.0.0.1", state.port(), state.token(), tools);
         try {
             server.start(60000, true);
-            adapter = new McpServer("127.0.0.1", state.port() + 1, "", true, tools); adapter.start(60000, true);
             PowerManager pm = getSystemService(PowerManager.class);
             wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "android-mcp:bridge"); wake.setReferenceCounted(false); wake.acquire();
             state.started = System.currentTimeMillis(); state.running = true; state.error = "";
             state.log("Server started on " + (state.lan() ? "LAN" : "localhost") + ":" + state.port());
         } catch (Exception e) {
-            if (server != null) server.stop(); if (adapter != null) adapter.stop(); throw e;
+            if (server != null) server.stop(); throw e;
         }
     }
     private Notification notification() {
@@ -75,9 +87,9 @@ public final class BridgeService extends Service {
             .addAction(new Notification.Action.Builder(null, "Stop all", stop).build()).build();
     }
     @Override public synchronized void onDestroy() {
-        stopped = true; state.running = false;
+        stopped = true; generation.incrementAndGet(); state.running = false;
         if (tunnel != null) tunnel.close();
-        if (server != null) server.stop(); if (adapter != null) adapter.stop();
+        if (server != null) server.stop();
         work.shutdownNow(); state.priv.close(); state.termux.close();
         if (wake != null && wake.isHeld()) wake.release();
         state.log("Server stopped; tunnel and privileged session closed.");

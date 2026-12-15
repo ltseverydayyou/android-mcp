@@ -52,8 +52,7 @@ final class RuntimeKeys {
             cipher.updateAAD(ALIAS.getBytes(StandardCharsets.UTF_8));
             return new String(cipher.doFinal(Base64.getDecoder().decode(parts[2])), StandardCharsets.UTF_8);
         } catch (Exception e) {
-            prefs.edit().remove(VALUE).commit();
-            throw new IllegalStateException("The saved tunnel credential could not be read. Import it again.");
+            throw new IllegalStateException("The saved tunnel credential could not be read. Unlock your phone and retry. Import it again only if needed.");
         }
     }
 
@@ -66,7 +65,7 @@ final class RuntimeKeys {
             if (read < 0) break;
             size += read;
         }
-        String key = new String(bytes, 0, size, StandardCharsets.UTF_8).trim();
+        String key = new String(bytes, 0, size, StandardCharsets.UTF_8).replaceFirst("^\uFEFF", "").trim();
         if (size == bytes.length || !key.matches("[\\x21-\\x7e]+"))
             throw new IllegalArgumentException("Select a text file containing one tunnel runtime credential.");
         return key;

@@ -22,7 +22,7 @@ public class McpServerTest {
             return Json.obj("content", Json.arr(Json.obj("type", "text", "text", args.toString())));
         }
     };
-    @Before public void start() throws Exception { server = new McpServer("127.0.0.1", 0, "test-token", false, backend); server.start(1000, true); }
+    @Before public void start() throws Exception { server = new McpServer("127.0.0.1", 0, "test-token", backend); server.start(1000, true); }
     @After public void stop() { server.stop(); }
     private JSONObject msg(String method) { return Json.obj("jsonrpc", "2.0", "id", 1, "method", method); }
     private int request(String auth, String origin, String method, String body) throws Exception {
@@ -82,8 +82,8 @@ public class McpServerTest {
     }
     @Test public void getHasExplicitMethodNotAllowed() throws Exception { assertEquals(405, request("Bearer test-token", null, "GET", null)); }
     @Test public void notificationReturnsAccepted() throws Exception { assertEquals(202, request("Bearer test-token", null, "POST", Json.obj("jsonrpc", "2.0", "method", "notifications/initialized").toString())); }
-    @Test public void tunnelAdapterCannotBindToLan() {
-        try { new McpServer("0.0.0.0", 0, "", true, backend); fail("LAN tunnel adapter was accepted"); }
-        catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("loopback")); }
+    @Test public void emptyTokenIsNeverAccepted() {
+        try { new McpServer("127.0.0.1", 0, "", backend); fail("Empty token was accepted"); }
+        catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("token")); }
     }
 }

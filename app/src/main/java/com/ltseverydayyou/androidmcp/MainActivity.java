@@ -39,6 +39,30 @@ public final class MainActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private WebView web;
+    private volatile String assetsPath;
+    private String indexUrl;
+
+    private void loadInterface(boolean reset) {
+        try {
+            java.security.MessageDigest hash = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[8192];
+            for (String file : new String[]{"index.html", "app.js", "app.css", "dashboard.css"}) {
+                hash.update(file.getBytes(StandardCharsets.UTF_8));
+                try (java.io.InputStream in = getAssets().open(file)) {
+                    int n;
+                    while ((n = in.read(buf)) != -1) hash.update(buf, 0, n);
+                }
+                hash.update((byte) 0);
+            }
+            String id = new java.math.BigInteger(1, hash.digest()).toString(16);
+            if (reset) state.prefs.edit().putString("uiEpoch", java.util.UUID.randomUUID().toString()).apply();
+            assetsPath = "/ui/" + id + "-" + state.prefs.getString("uiEpoch", "0") + "/";
+            indexUrl = ORIGIN + assetsPath + "index.html";
+            web.loadUrl(indexUrl);
+        } catch (Exception e) {
+            throw new IllegalStateException("Unable to load the bundled interface", e);
+        }
+    }
     private AppState state;
     private boolean closed;
     private boolean termBusy;
@@ -60,7 +84,7 @@ public final class MainActivity extends Activity {
         opts.setSupportMultipleWindows(false); opts.setJavaScriptCanOpenWindowsAutomatically(false);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-                if (req.getUrl().toString().equals(ORIGIN + "/index.html")) return false;
+                if (req.getUrl().toString().equals(indexUrl)) return false;
                 return true;
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
@@ -68,10 +92,16 @@ public final class MainActivity extends Activity {
                     Uri url = req.getUrl();
                     if (!"https".equals(url.getScheme()) || !"android-mcp.local".equals(url.getHost())) return blocked();
                     String path = url.getPath();
+                    String prefix = assetsPath;
+                    if (path == null || prefix == null || !path.startsWith(prefix)) return blocked();
+                    path = path.substring(prefix.length() - 1);
                     if (!"/index.html".equals(path) && !"/dashboard.css".equals(path) && !"/app.css".equals(path) && !"/app.js".equals(path)) return blocked();
                     String mime = path.endsWith(".css") ? "text/css" : path.endsWith(".js") ? "application/javascript" : "text/html";
                     WebResourceResponse out = new WebResourceResponse(mime, "UTF-8", getAssets().open(path.substring(1)));
-                    out.setResponseHeaders(java.util.Collections.singletonMap("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"));
+                    java.util.Map<String, String> headers = new java.util.HashMap<>();
+                    headers.put("Cache-Control", "no-store");
+                    headers.put("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'");
+                    out.setResponseHeaders(headers);
                     return out;
                 } catch (Exception e) { return blocked(); }
             }
@@ -97,7 +127,7 @@ public final class MainActivity extends Activity {
         }
         setContentView(root);
         root.requestApplyInsets();
-        web.loadUrl(ORIGIN + "/index.html");
+        loadInterface(false);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 10);
     }
     private WebResourceResponse blocked() { return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", java.util.Collections.emptyMap(), new ByteArrayInputStream(new byte[0])); }
@@ -114,17 +144,20 @@ public final class MainActivity extends Activity {
     private void copy(String text) {
         getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Android MCP", text)); message("Copied to clipboard");
     }
-    private void service(String action, String key) {
+    private void service(String action) {
         Intent intent = new Intent(this, BridgeService.class).setAction(action);
-        if (key != null) intent.putExtra("key", key);
         startForegroundService(intent);
     }
-    private void save(JSONObject data) {
+    private void save(JSONObject data, boolean identity) {
         int port = data.optInt("port", 17890); boolean lan = data.optBoolean("lan");
         String profile = data.optString("profile", "android-mcp"); String id = data.optString("tunnelId", "");
         if (port < 1024 || port > 65532) throw new IllegalArgumentException("Port must be 1024–65532.");
-        if (!profile.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) throw new IllegalArgumentException("Invalid profile name.");
-        if (!id.isEmpty() && !id.matches("tunnel_[0-9a-f]{32}")) throw new IllegalArgumentException("Tunnel ID must be tunnel_ followed by 32 lowercase hexadecimal characters.");
+        if (!identity) {
+            profile = state.prefs.getString("profile", "android-mcp");
+            id = state.prefs.getString("tunnelId", "");
+        }
+        if (identity && !profile.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) throw new IllegalArgumentException("Invalid profile name.");
+        if (identity && !id.isEmpty() && !id.matches("tunnel_[0-9a-f]{32}")) throw new IllegalArgumentException("Tunnel ID must be tunnel_ followed by 32 lowercase hexadecimal characters.");
         if ((state.running || BridgeService.live != null) && (port != state.port() || lan != state.lan())) throw new IllegalStateException("Stop the server before changing port or LAN access.");
         String accent = data.optString("accent", "#3b82f6"); if (!accent.matches("#[0-9a-fA-F]{6}")) throw new IllegalArgumentException("Invalid accent color");
         state.prefs.edit().putInt("port", port).putBoolean("lan", lan).putString("profile", profile).putString("tunnelId", id).putString("accent", accent).apply();
@@ -142,18 +175,23 @@ public final class MainActivity extends Activity {
     }
     private void handle(String action, JSONObject data) throws Exception {
         switch (action) {
-            case "save": save(data); message("Settings saved"); break;
-            case "start": save(data); service(BridgeService.START, null); break;
+            case "clearInterface": loadInterface(true); return;
+            case "save": save(data, true); message("Settings saved"); break;
+            case "start": save(data, false); service(BridgeService.START); break;
             case "stop": stopService(new Intent(this, BridgeService.class)); break;
             case "startTunnel":
-                save(data);
+                save(data, true);
                 if (state.prefs.getString("tunnelId", "").isEmpty()) throw new IllegalArgumentException("Paste your tunnel ID first.");
-                startTunnel(); return;
+                if (!state.keys.saved()) throw new IllegalArgumentException("Import a tunnel credential under Connection status first.");
+                service(BridgeService.TUNNEL);
+                finishTunnelAction(); return;
             case "importCredential":
+                if (!state.tunnel.equals("Stopped") && !state.tunnel.equals("Error")) throw new IllegalStateException("Stop the tunnel before replacing its credential.");
                 startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("text/plain")
                     .addCategory(Intent.CATEGORY_OPENABLE), REQUEST_TUNNEL_CREDENTIAL);
                 return;
             case "removeCredential":
+                if (!state.tunnel.equals("Stopped") && !state.tunnel.equals("Error")) throw new IllegalStateException("Stop the tunnel before removing its credential.");
                 work.execute(() -> {
                     try {
                         state.keys.configure(false, "");
@@ -164,7 +202,7 @@ public final class MainActivity extends Activity {
                     main.post(this::finishTunnelAction);
                 });
                 return;
-            case "stopTunnel": if (BridgeService.live != null) service(BridgeService.STOP_TUNNEL, null); break;
+            case "stopTunnel": if (BridgeService.live != null) service(BridgeService.STOP_TUNNEL); break;
             case "shell": state.prefs.edit().putBoolean("shell", data.optBoolean("enabled")).apply(); message(data.optBoolean("enabled") ? "Shell commands enabled" : "Shell commands disabled"); break;
             case "termux": state.prefs.edit().putBoolean("termux", data.optBoolean("enabled")).apply(); message(data.optBoolean("enabled") ? "Termux support enabled" : "Termux support disabled"); break;
             case "motion":
@@ -299,22 +337,6 @@ public final class MainActivity extends Activity {
             main.removeCallbacks(poll); main.post(poll);
         }
     }
-    private void startTunnel() {
-        work.execute(() -> {
-            try {
-                String key = state.keys.resolve("");
-                main.post(() -> {
-                    if (closed) return;
-                    try { service(BridgeService.TUNNEL, key); }
-                    catch (Exception e) { message("The tunnel could not start. Please try again."); }
-                    finally { finishTunnelAction(); }
-                });
-            } catch (Exception e) {
-                message(e.getMessage());
-                main.post(this::finishTunnelAction);
-            }
-        });
-    }
     private void finishTunnelAction() {
         if (closed) return;
         web.evaluateJavascript("window.tunnelActionDone&&tunnelActionDone();", null);
@@ -376,7 +398,8 @@ public final class MainActivity extends Activity {
             if (conn.getResponseCode() != 200) throw new IllegalStateException("MCP returned HTTP " + conn.getResponseCode());
             String text; try (java.io.InputStream in = conn.getInputStream(); java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) { byte[] buf = new byte[4096]; int n; while ((n = in.read(buf)) != -1 && out.size() < 100000) out.write(buf, 0, n); text = out.toString("UTF-8"); }
             int count = new JSONObject(text).getJSONObject("result").getJSONArray("tools").length();
-            String report = "MCP OK · " + count + " tools · Tunnel binary " + (TunnelClient.binary(this).isFile() ? "OK" : "missing") + " · Accessibility " + (ScreenService.live != null ? "enabled" : "off");
+            if (count != 53) throw new IllegalStateException("Expected 53 tools, received " + count);
+            String report = "MCP OK · " + count + " tools · Tunnel binary " + (TunnelClient.binary(this).canExecute() ? TunnelClient.VERSION : "missing") + " · Accessibility " + (ScreenService.live != null ? "enabled" : "off");
             state.log(report); message(report);
         } catch (Exception e) { message("Self-test: " + e.getMessage()); }
         finally { if (conn != null) conn.disconnect(); }
