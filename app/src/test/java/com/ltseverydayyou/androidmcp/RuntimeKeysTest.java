@@ -108,6 +108,16 @@ public final class RuntimeKeysTest {
         assertFalse(values.get("runtimeKeySealed").toString().contains(SECRET));
     }
 
+    @Test public void typedKeyReplacesOnlyAfterValidation() throws Exception {
+        keys.configure(true, RuntimeKeys.validate("  " + SECRET + "  "));
+        for (String invalid : new String[]{"", "two words", "a\nb", "a\0b", new String(new char[8193]).replace('\0', 'x')}) {
+            assertThrows(IllegalArgumentException.class, () -> keys.configure(true, RuntimeKeys.validate(invalid)));
+            assertEquals(SECRET, keys.resolve(""));
+        }
+        keys.configure(true, RuntimeKeys.validate("another-key"));
+        assertEquals("another-key", keys.resolve(""));
+    }
+
     @Test public void credentialImportRejectsMultipleLinesAndOversizedFiles() {
         byte[] lines = "first\nsecond".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         assertThrows(IllegalArgumentException.class,

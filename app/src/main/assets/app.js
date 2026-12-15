@@ -38,7 +38,7 @@ function enterPage(el,dir){
 function config(){return {port:Number($('port').value),lan:$('lan').checked,profile:$('profile').value.trim(),tunnelId:$('tunnelId').value.trim(),accent:$('accent').value,host:$('host').value.trim()||'127.0.0.1'};}
 function act(name){
  if(!native){showMessage('Open this interface inside the Android MCP app.');return;}
- if(name==='startTunnel'&&tunnelBusy)return;
+ if(['startTunnel','saveKey','importCredential','removeCredential'].includes(name)&&tunnelBusy)return;
  if(['termuxTest','termuxRetry','termuxApiTest','termuxExternalRead','termuxExternal'].includes(name)){
   if(termBusy)return;
   termBusy=true;updateTermux();
@@ -47,8 +47,19 @@ function act(name){
  if(name==='termuxExternal')data.enabled=$('termuxExternal').checked;
  if(name==='startTunnel'){
   if(!data.tunnelId){showMessage('Paste your tunnel ID first.');$('tunnelId').focus();return;}
+ }
+ if(name==='saveKey'||name==='startTunnel'){
+  const field=$('runtimeKey'),key=field.value.trim();
+  if(name==='saveKey'&&!key){showMessage('Paste your runtime API key first.');field.focus();return;}
+  if(key){
+   if(!/^[!-~]{1,8192}$/.test(key)){showMessage('Enter one runtime API key without spaces.');return;}
+   data.runtimeKey=key;
+   field.value='';
+  }
   tunnelBusy=true;
-  document.querySelector('[data-action="startTunnel"]').disabled=true;
+  if(last)renderState(last);
+ }else if(name==='importCredential'||name==='removeCredential'){
+  $('runtimeKey').value='';
  }
  native.act(name,JSON.stringify(data));
 }
@@ -131,8 +142,11 @@ function renderState(s){
  if(!ready){$('port').value=s.port;$('lan').checked=s.lan;$('profile').value=s.profile;$('tunnelId').value=s.tunnelId;$('accent').value=s.accent;applyAccent(s.accent);ready=true;}
  if(motion!==(s.motion||'full'))applyMotion(s.motion||'full');
  document.querySelector('[data-action="startTunnel"]').disabled=tunnelBusy;
- const active=!['Stopped','Error'].includes(s.tunnel);
- $('credentialState').textContent=s.hasRuntimeKey?'Credential saved on this phone.':'Import a runtime credential for hosted tunnels.';
+ const active=tunnelBusy||!['Stopped','Error'].includes(s.tunnel);
+ $('runtimeKey').disabled=active;
+ $('runtimeKey').placeholder=s.hasRuntimeKey?'Saved key available - paste to replace':'Paste API key';
+ document.querySelector('[data-action="saveKey"]').disabled=active;
+ $('credentialState').textContent=s.hasRuntimeKey?'Credential saved on this phone.':'Enter an API key above or import a credential file.';
  document.querySelector('[data-action="importCredential"]').disabled=active;
  document.querySelector('[data-action="removeCredential"]').disabled=active;
  document.querySelector('[data-action="removeCredential"]').hidden=!s.hasRuntimeKey;

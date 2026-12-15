@@ -41,7 +41,7 @@ final class RuntimeKeys {
 
     synchronized String resolve(String typed) throws Exception {
         if (typed != null && !typed.trim().isEmpty()) return typed.trim();
-        if (!saved()) throw new IllegalArgumentException("Import a tunnel credential from Connection status.");
+        if (!saved()) throw new IllegalArgumentException("Enter your runtime API key or import a tunnel credential.");
         try {
             String[] parts = prefs.getString(VALUE, "").split(":", -1);
             if (parts.length != 3 || !"1".equals(parts[0])) throw new IllegalArgumentException();
@@ -56,6 +56,13 @@ final class RuntimeKeys {
         }
     }
 
+    static String validate(String value) {
+        String key = value == null ? "" : value.trim();
+        if (key.length() > 8192 || !key.matches("[\\x21-\\x7e]+"))
+            throw new IllegalArgumentException("Enter one runtime API key without spaces.");
+        return key;
+    }
+
     static String readCredential(InputStream input) throws IOException {
         if (input == null) throw new IOException("Credential file unavailable");
         byte[] bytes = new byte[8193];
@@ -66,9 +73,8 @@ final class RuntimeKeys {
             size += read;
         }
         String key = new String(bytes, 0, size, StandardCharsets.UTF_8).replaceFirst("^\uFEFF", "").trim();
-        if (size == bytes.length || !key.matches("[\\x21-\\x7e]+"))
-            throw new IllegalArgumentException("Select a text file containing one tunnel runtime credential.");
-        return key;
+        if (size == bytes.length) throw new IllegalArgumentException("Credential file is too large.");
+        return validate(key);
     }
 
     private String seal(String key) throws Exception {

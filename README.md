@@ -65,7 +65,7 @@ All-files permission does not grant access to other apps' private data, and some
 4. Wait for **Connected**. The client must be ready and have a successful control-plane poll without subsequent failures.
 5. In ChatGPT, create a custom MCP plugin using **Tunnel**, select that same tunnel, and use **No Auth**. Review the capabilities and connect it.
 
-Android MCP reuses previously saved credentials. For a fresh install or to replace a credential, use **Import tunnel credential** under **Connection status** and select a local plain-text file containing the restricted OpenAI runtime credential. The app encrypts its copy with Android Keystore. The source file stays where you selected it.
+Android MCP reuses previously saved credentials. For a fresh install or to replace a credential, paste a restricted runtime API key under **Connect your tunnel** and tap **Save API key** or **Start server & tunnel**. Leave the field blank to reuse the saved key. You can also use **Import tunnel credential** under **Connection status** to select a local plain-text file. The app encrypts its copy with Android Keystore. The source file stays where you selected it.
 
 The tunnel retries dropped connections with bounded backoff while the service is active. OEM battery cleaners can still stop the app; allow unrestricted battery use and keep its foreground notification enabled.
 

@@ -169,20 +169,53 @@ public final class MainActivity extends Activity {
             main.post(() -> {
                 if (closed) return;
                 try { handle(action, new JSONObject(json == null ? "{}" : json)); }
-                catch (Throwable e) { message(String.valueOf(e.getMessage())); if ("startTunnel".equals(action)) finishTunnelAction(); }
+                catch (Throwable e) { message(String.valueOf(e.getMessage())); if ("startTunnel".equals(action) || "saveKey".equals(action)) finishTunnelAction(); }
             });
         }
     }
+    private void saveTunnelKey(String value, boolean connect) {
+        if (!state.tunnel.equals("Stopped") && !state.tunnel.equals("Error"))
+            throw new IllegalStateException("Stop the tunnel before replacing its credential.");
+        String key = RuntimeKeys.validate(value);
+        work.execute(() -> {
+            try {
+                state.keys.configure(true, key);
+            } catch (Exception e) {
+                message("Could not save the runtime API key. Unlock your phone and retry.");
+                main.post(this::finishTunnelAction);
+                return;
+            }
+            main.post(() -> {
+                if (closed) return;
+                try {
+                    if (connect) service(BridgeService.TUNNEL);
+                    else message("API key saved on this phone");
+                } catch (RuntimeException e) {
+                    message("Key saved. Could not start the tunnel service.");
+                } finally {
+                    finishTunnelAction();
+                }
+            });
+        });
+    }
+
     private void handle(String action, JSONObject data) throws Exception {
         switch (action) {
             case "clearInterface": loadInterface(true); return;
             case "save": save(data, true); message("Settings saved"); break;
             case "start": save(data, false); service(BridgeService.START); break;
             case "stop": stopService(new Intent(this, BridgeService.class)); break;
+            case "saveKey":
+                saveTunnelKey(data.optString("runtimeKey"), false);
+                return;
             case "startTunnel":
                 save(data, true);
                 if (state.prefs.getString("tunnelId", "").isEmpty()) throw new IllegalArgumentException("Paste your tunnel ID first.");
-                if (!state.keys.saved()) throw new IllegalArgumentException("Import a tunnel credential under Connection status first.");
+                if (data.has("runtimeKey")) {
+                    saveTunnelKey(data.optString("runtimeKey"), true);
+                    return;
+                }
+                if (!state.keys.saved()) throw new IllegalArgumentException("Enter a runtime API key or import a credential first.");
                 service(BridgeService.TUNNEL);
                 finishTunnelAction(); return;
             case "importCredential":

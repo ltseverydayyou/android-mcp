@@ -28,7 +28,7 @@ final class TunnelRunner implements AutoCloseable {
         if (thread != null) throw new IllegalStateException("Tunnel already started.");
         String invalid = TunnelClient.validate(profile, id);
         if (invalid != null) throw new IllegalArgumentException(invalid);
-        if (key == null || key.isEmpty()) throw new IllegalArgumentException("Import a tunnel credential under Connection status.");
+        if (key == null || key.isEmpty()) throw new IllegalArgumentException("Enter your runtime API key or import a credential.");
         state.error = "";
         state.tunnel = "Configuring";
         thread = new Thread(() -> run(profile, id, key, port), "chatgpt-tunnel");
