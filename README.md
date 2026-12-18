@@ -81,6 +81,18 @@ Open the **Claude** tab.
 
 Rotating the token means adding the server to Claude again.
 
+### Chats in the app
+
+**Claude → Chats** lists the Claude Code sessions stored in Termux, including ones you started in the terminal. You can search them, open one to read the full conversation with collapsible tool calls, continue it, stop a running reply, rename it or delete it. **Open in terminal** resumes the same session interactively in Termux with `claude --resume`. **New chat** starts a session from the app.
+
+Replies run through `claude -p --output-format stream-json` and stream into the app. Choose a model and a permission mode for each message. Safe mode denies tools that would need approval. **Use this phone's MCP tools** allows `mcp__android` tools, so add Android MCP to Claude Code first.
+
+The first time you use it, the app installs a small helper, `~/.android-mcp/claude_bridge.py`, into Termux and starts it on `127.0.0.1:17891`. Requests need a private token that only the app and the helper share. It needs Python in Termux (`pkg install python`), command tools and Termux support. Renamed titles are stored in `~/.android-mcp/titles.json`, and Claude Code's own session files are never modified.
+
+### Models
+
+**Claude → Models** shows your plan and, on request, sends one tiny test prompt per model (Opus, Sonnet, Haiku, Fable) to report which ones your account can use and which model version each alias resolves to. Available models differ by plan. On Pro, for example, Fable needs usage credits. Unavailable models are greyed out in the chat model picker. The check uses a small amount of your usage, and its test sessions are deleted afterwards.
+
 ## Connect another MCP client
 
 Start the server, then tap **Copy client config**. Direct access uses Streamable HTTP at `http://127.0.0.1:17890/mcp` with an `Authorization: Bearer …` header. A different machine needs **LAN** enabled and the phone's reachable LAN IP entered under **Client host** before copying the configuration. Keep unencrypted direct HTTP inside a trusted network or a private VPN.

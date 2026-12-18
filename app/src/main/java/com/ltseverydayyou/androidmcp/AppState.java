@@ -18,6 +18,7 @@ final class AppState {
     final RuntimeKeys keys;
     final Privilege priv;
     final TermuxBridge termux;
+    final ClaudeBridge claude;
     private final ArrayDeque<JSONObject> logs = new ArrayDeque<>();
     volatile boolean running;
     volatile String tunnel = "Stopped";
@@ -31,6 +32,7 @@ final class AppState {
         if (!prefs.contains("token")) rotate();
         priv = new Privilege(this.ctx);
         termux = new TermuxBridge(this.ctx, this);
+        claude = new ClaudeBridge(this);
     }
     static synchronized AppState get(Context ctx) {
         if (instance == null) instance = new AppState(ctx);

@@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_TUNNEL_CREDENTIAL = 21;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
+    private final ExecutorService chats = Executors.newFixedThreadPool(3);
     private WebView web;
     private volatile String assetsPath;
     private String indexUrl;
@@ -46,7 +47,7 @@ public final class MainActivity extends Activity {
         try {
             java.security.MessageDigest hash = java.security.MessageDigest.getInstance("SHA-256");
             byte[] buf = new byte[8192];
-            for (String file : new String[]{"index.html", "app.js", "app.css", "dashboard.css"}) {
+            for (String file : new String[]{"index.html", "app.js", "app.css", "dashboard.css", "claude-chat.js", "claude-chat.css"}) {
                 hash.update(file.getBytes(StandardCharsets.UTF_8));
                 try (java.io.InputStream in = getAssets().open(file)) {
                     int n;
@@ -95,7 +96,7 @@ public final class MainActivity extends Activity {
                     String prefix = assetsPath;
                     if (path == null || prefix == null || !path.startsWith(prefix)) return blocked();
                     path = path.substring(prefix.length() - 1);
-                    if (!"/index.html".equals(path) && !"/dashboard.css".equals(path) && !"/app.css".equals(path) && !"/app.js".equals(path)) return blocked();
+                    if (!path.matches("/(index\\.html|dashboard\\.css|app\\.css|app\\.js|claude-chat\\.js|claude-chat\\.css)")) return blocked();
                     String mime = path.endsWith(".css") ? "text/css" : path.endsWith(".js") ? "application/javascript" : "text/html";
                     WebResourceResponse out = new WebResourceResponse(mime, "UTF-8", getAssets().open(path.substring(1)));
                     java.util.Map<String, String> headers = new java.util.HashMap<>();
@@ -134,7 +135,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); foreground = true; main.removeCallbacks(poll); main.postDelayed(poll, 300); }
     @Override protected void onPause() { foreground = false; main.removeCallbacks(poll); super.onPause(); }
     @Override protected void onDestroy() {
-        closed = true; main.removeCallbacksAndMessages(null); work.shutdownNow();
+        closed = true; main.removeCallbacksAndMessages(null); work.shutdownNow(); chats.shutdownNow();
         web.removeJavascriptInterface("AndroidMcp"); web.stopLoading(); web.destroy(); super.onDestroy();
     }
     private void message(String text) {
@@ -317,6 +318,16 @@ public final class MainActivity extends Activity {
             case "claudeAsk": claudeAsk(data.optString("prompt"), data.optString("model")); return;
             case "claudeSavePrompt": ClaudeSetup.savePrompt(state, data.optString("title"), data.optString("prompt")); message("Prompt saved"); break;
             case "claudeDeletePrompt": ClaudeSetup.deletePrompt(state, data.optInt("index", -1)); message("Prompt removed"); break;
+            case "claudeApi": claudeApi(data); return;
+            case "claudeResume": {
+                String command = ClaudeBridge.resumeCommand(data.optString("session"));
+                if (!state.running && BridgeService.live == null) service(BridgeService.START);
+                work.execute(() -> {
+                    try { state.termux.session(Json.obj("command", command, "title", "Claude")); }
+                    catch (Exception e) { message(String.valueOf(e.getMessage())); }
+                });
+                return;
+            }
             case "claudeDocs": open("https://code.claude.com/docs/en/mcp"); break;
             case "claudeInstallDocs": open("https://code.claude.com/docs/en/setup"); break;
             case "tunnels": open("https://platform.openai.com/settings/organization/tunnels"); break;
@@ -330,6 +341,22 @@ public final class MainActivity extends Activity {
         main.removeCallbacks(poll); main.post(poll);
     }
     private boolean claudeBusy;
+    private void claudeApi(JSONObject data) {
+        String id = data.optString("id");
+        if (!id.matches("[A-Za-z0-9]{1,32}")) throw new IllegalArgumentException("Invalid request id");
+        chats.execute(() -> {
+            JSONObject reply;
+            try {
+                if (data.optString("path").startsWith("/runs") && !state.running && BridgeService.live == null)
+                    main.post(() -> { if (!closed) service(BridgeService.START); });
+                reply = state.claude.request(data.optString("method"), data.optString("path"), data.optJSONObject("body"));
+            } catch (Exception e) {
+                reply = Json.obj("ok", false, "error", String.valueOf(e.getMessage()));
+            }
+            String js = "window.claudeReply&&claudeReply(" + JSONObject.quote(id) + "," + reply + ");";
+            main.post(() -> { if (!closed) web.evaluateJavascript(js, null); });
+        });
+    }
     private void claudeCodeAdd() {
         if (claudeBusy) return;
         claudeBusy = true;

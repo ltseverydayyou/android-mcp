@@ -109,6 +109,7 @@ function view(name){
   el.setAttribute('aria-pressed',String(active));
  });
  $('section').textContent=name==='tunnel'?'ChatGPT Tunnel':name[0].toUpperCase()+name.slice(1);
+ if(window.claudeChat){if(name==='claude')claudeChat.show();else claudeChat.hide();}
  moveNav();
  if(name==='setup'&&native&&!extRead&&!termBusy&&last&&last.termux&&last.termux.externalCanManage){extRead=true;act('termuxExternalRead');}
 }
@@ -211,7 +212,7 @@ function renderPresets(){
 }
 function updateClaude(){
  const ask=document.querySelector('[data-action="claudeAsk"]'),add=document.querySelector('[data-action="claudeCodeAdd"]');
- ask.disabled=add.disabled=claudeBusy;ask.textContent=claudeBusy?'Opening…':'Ask Claude';add.textContent=claudeBusy?'Please wait…':'Add to Claude Code';
+ ask.disabled=add.disabled=claudeBusy;ask.textContent=claudeBusy?'Opening…':'Open in Termux';add.textContent=claudeBusy?'Please wait…':'Add to Claude Code';
 }
 function claudeDone(){claudeBusy=false;updateClaude();}
 function renderClaude(s){
@@ -233,6 +234,25 @@ function renderClaude(s){
  }));
 }
 renderPresets();
+const claudePending=new Map();let claudeSeq=0;
+function claudeCall(method,path,body){
+ return new Promise((resolve,reject)=>{
+  if(!native){reject(new Error('Open this interface inside the Android MCP app.'));return;}
+  const id='r'+(++claudeSeq);claudePending.set(id,{resolve,reject});
+  try{native.act('claudeApi',JSON.stringify({id,method,path,body:body||{}}));}catch(e){claudePending.delete(id);reject(e);}
+ });
+}
+function claudeReply(id,reply){
+ const p=claudePending.get(id);if(!p)return;claudePending.delete(id);
+ if(reply&&reply.ok)p.resolve(reply.data);else p.reject(new Error(reply&&reply.error||'The Claude chat helper did not answer.'));
+}
+window.claudeReply=claudeReply;
+window.claudeChat=new ClaudeChat({root:$('claudeChats'),device:'phone',toast:(m)=>showMessage(m),call:claudeCall,
+ openTerminal:session=>new Promise(resolve=>{native.act('claudeResume',JSON.stringify({session}));resolve();})});
+$('claudeChatAsk').addEventListener('click',()=>{
+ const text=$('claudePrompt').value.trim();if(!text){showMessage('Write a prompt first.');$('claudePrompt').focus();return;}
+ claudeChat.compose(text);claudeChat.model.value=$('claudeModel').value;claudeChat.send();$('claudeChats').scrollIntoView({behavior:'smooth'});
+});
 $('claudeHost').addEventListener('input',()=>{hostEdited=true;});
 $('claudeClear').addEventListener('click',()=>{$('claudePrompt').value='';$('claudeTitle').value='';$('claudePrompt').focus();});
 $('claudePrompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();act('claudeAsk');}});
