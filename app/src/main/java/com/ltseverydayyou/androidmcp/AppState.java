@@ -68,6 +68,7 @@ final class AppState {
             "allFiles", FileStore.allAccess(ctx), "privFiles", prefs.getBoolean("privFiles", false), "fileMode", prefs.getString("fileMode", "auto"),
             "profile", prefs.getString("profile", "android-mcp"), "tunnelId", prefs.getString("tunnelId", ""),
             "hasRuntimeKey", keys.saved(),
+            "claudePrompts", ClaudeSetup.saved(this), "lanIp", ClaudeSetup.lanAddress(),
             "termux", termux.status(), "motion", prefs.getString("motion", "full"),
             "accent", prefs.getString("accent", "#3b82f6"), "error", error,
             "tools", Tools.catalog().length(), "logs", logs());

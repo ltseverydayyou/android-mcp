@@ -169,7 +169,8 @@ public final class MainActivity extends Activity {
             main.post(() -> {
                 if (closed) return;
                 try { handle(action, new JSONObject(json == null ? "{}" : json)); }
-                catch (Throwable e) { message(String.valueOf(e.getMessage())); if ("startTunnel".equals(action) || "saveKey".equals(action)) finishTunnelAction(); }
+                catch (Throwable e) { message(String.valueOf(e.getMessage())); if ("startTunnel".equals(action) || "saveKey".equals(action)) finishTunnelAction();
+                    if (action.startsWith("claude")) { claudeBusy = false; web.evaluateJavascript("window.claudeDone&&claudeDone();", null); } }
             });
         }
     }
@@ -299,6 +300,25 @@ public final class MainActivity extends Activity {
                 String host = data.optString("host", "127.0.0.1");
                 if (!host.matches("[A-Za-z0-9.:-]{1,100}")) throw new IllegalArgumentException("Invalid host");
                 copy(Json.obj("mcpServers", Json.obj("android", Json.obj("url", "http://" + host + ":" + state.port() + "/mcp", "headers", Json.obj("Authorization", "Bearer " + state.token())))).toString(2)); break;
+            case "claudeCodeAdd": claudeCodeAdd(); return;
+            case "claudeCodeCopy": copy(ClaudeSetup.codeCommand("127.0.0.1", state.port(), state.token())); break;
+            case "claudeRemoteCopy": {
+                String pcHost = ClaudeSetup.host(data.optString("claudeHost"));
+                copy(ClaudeSetup.codeCommand(pcHost, state.port(), state.token()));
+                if (!ClaudeSetup.loopback(pcHost) && !state.lan()) message("Copied. Turn on LAN access in Setup so a computer can connect.");
+                break;
+            }
+            case "claudeDesktopCopy": {
+                String pcHost = ClaudeSetup.host(data.optString("claudeHost"));
+                copy(ClaudeSetup.desktopConfig(pcHost, state.port(), state.token()).toString(2));
+                if (!ClaudeSetup.loopback(pcHost) && !state.lan()) message("Copied. Turn on LAN access in Setup so a computer can connect.");
+                break;
+            }
+            case "claudeAsk": claudeAsk(data.optString("prompt"), data.optString("model")); return;
+            case "claudeSavePrompt": ClaudeSetup.savePrompt(state, data.optString("title"), data.optString("prompt")); message("Prompt saved"); break;
+            case "claudeDeletePrompt": ClaudeSetup.deletePrompt(state, data.optInt("index", -1)); message("Prompt removed"); break;
+            case "claudeDocs": open("https://code.claude.com/docs/en/mcp"); break;
+            case "claudeInstallDocs": open("https://code.claude.com/docs/en/setup"); break;
             case "tunnels": open("https://platform.openai.com/settings/organization/tunnels"); break;
             case "plugins": open("https://chatgpt.com"); break;
             case "releases": open("https://gitlab.com/ltseverydayyou/android-mcp/-/releases"); break;
@@ -308,6 +328,35 @@ public final class MainActivity extends Activity {
             default: throw new IllegalArgumentException("Unknown action");
         }
         main.removeCallbacks(poll); main.post(poll);
+    }
+    private boolean claudeBusy;
+    private void claudeCodeAdd() {
+        if (claudeBusy) return;
+        claudeBusy = true;
+        if (!state.running && BridgeService.live == null) service(BridgeService.START);
+        work.execute(() -> {
+            try {
+                JSONObject result = state.termux.run(Json.obj("command", ClaudeSetup.codeInstall(state.port(), state.token()),
+                    "timeout", 30000, "title", "Claude Code setup"));
+                String out = (result.optString("stdout") + "\n" + result.optString("stderr")).trim();
+                if (result.optString("status").equals("completed") && out.contains("Android MCP added to Claude Code")) {
+                    state.log("Android MCP added to Claude Code in Termux");
+                    message("Added to Claude Code. Run claude in Termux and type /mcp to check.");
+                } else message(out.isEmpty() ? result.optString("message", "Claude Code setup did not finish. Use Copy command instead.") : out);
+            } catch (Exception e) { message(String.valueOf(e.getMessage())); }
+            finally { main.post(() -> { claudeBusy = false; if (!closed) web.evaluateJavascript("window.claudeDone&&claudeDone();", null); }); }
+        });
+    }
+    private void claudeAsk(String prompt, String model) {
+        String command = ClaudeSetup.askCommand(prompt, model);
+        if (!state.running && BridgeService.live == null) service(BridgeService.START);
+        work.execute(() -> {
+            try {
+                state.termux.session(Json.obj("command", command, "title", "Claude"));
+                state.log("Prompt sent to Claude Code in Termux");
+            } catch (Exception e) { message(String.valueOf(e.getMessage())); }
+            finally { main.post(() -> { if (!closed) web.evaluateJavascript("window.claudeDone&&claudeDone();", null); }); }
+        });
     }
     private void testTermux(boolean api, boolean retry) {
         if (termBusy) return;

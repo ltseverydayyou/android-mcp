@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const native=window.AndroidMcp;
-let ready=false,last=null,timer,tunnelBusy=false,termBusy=false;
+let ready=false,last=null,timer,tunnelBusy=false,termBusy=false,claudeBusy=false,savedKey='',hostEdited=false;
 let extDirty=false,extRead=false;
 let current='server',pageAnims=[],navAnim,navPos=null,turn=0,motion='full',capKey='';
 const reduce=window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -35,7 +35,7 @@ function enterPage(el,dir){
  });
 }
 
-function config(){return {port:Number($('port').value),lan:$('lan').checked,profile:$('profile').value.trim(),tunnelId:$('tunnelId').value.trim(),accent:$('accent').value,host:$('host').value.trim()||'127.0.0.1'};}
+function config(){return {port:Number($('port').value),lan:$('lan').checked,profile:$('profile').value.trim(),tunnelId:$('tunnelId').value.trim(),accent:$('accent').value,host:$('host').value.trim()||'127.0.0.1',claudeHost:$('claudeHost').value.trim(),prompt:$('claudePrompt').value,model:$('claudeModel').value,title:$('claudeTitle').value.trim()};}
 function act(name){
  if(!native){showMessage('Open this interface inside the Android MCP app.');return;}
  if(['startTunnel','saveKey','importCredential','removeCredential'].includes(name)&&tunnelBusy)return;
@@ -43,7 +43,11 @@ function act(name){
   if(termBusy)return;
   termBusy=true;updateTermux();
  }
+ if(['claudeAsk','claudeCodeAdd'].includes(name)&&claudeBusy)return;
+ if((name==='claudeAsk'||name==='claudeSavePrompt')&&!$('claudePrompt').value.trim()){showMessage('Write a prompt first.');$('claudePrompt').focus();return;}
  const data=config();
+ if(name==='claudeSavePrompt')$('claudeTitle').value='';
+ if(name==='claudeAsk'||name==='claudeCodeAdd'){claudeBusy=true;updateClaude();}
  if(name==='termuxExternal')data.enabled=$('termuxExternal').checked;
  if(name==='startTunnel'){
   if(!data.tunnelId){showMessage('Paste your tunnel ID first.');$('tunnelId').focus();return;}
@@ -85,7 +89,7 @@ function termuxSettingsDone(){extDirty=false;extRead=true;termuxTestDone();}
 $('termuxExternal').addEventListener('change',()=>{extDirty=true;});
 function view(name){
  if(name===current||!$('view-'+name))return;
- const order=['server','setup','tunnel','tools','files','logs'];
+ const order=['server','setup','tunnel','claude','tools','files','logs'];
  const dir=order.indexOf(name)>order.indexOf(current)?1:-1;
  const prev=$('view-'+current),next=$('view-'+name),seq=++turn;
  current=name;stopPages();
@@ -192,7 +196,46 @@ function renderState(s){
  if($('logs').textContent!==logs){$('logs').textContent=logs;if(near)$('logs').scrollTop=$('logs').scrollHeight;}
  $('logDot').classList.toggle('online',s.running);
  if(s.error&&window.lastError!==s.error){window.lastError=s.error;showMessage(s.error);}
+ renderClaude(s);
 }
+const CLAUDE_PRESETS=[
+ ['Phone checkup','Check my battery, storage and memory, then tell me anything that needs attention.'],
+ ['What’s on screen?','Inspect my current screen and summarize what app is open and what I can do next.'],
+ ['Notifications','Read my current notifications and give me a short summary, grouped by app. Do not reply to anything.'],
+ ['Tidy Downloads','List the files in my Downloads folder, group them by type and size, and suggest what to delete. Ask before deleting anything.'],
+ ['Recent crashes','Check app exit history and logcat for recent crashes and explain the likely cause.'],
+ ['Installed apps','List my user-installed apps and point out any that look unused.']
+];
+function renderPresets(){
+ $('claudePresets').replaceChildren(...CLAUDE_PRESETS.map(([title,text])=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=title;b.addEventListener('click',()=>{$('claudePrompt').value=text;$('claudePrompt').focus();});return b;}));
+}
+function updateClaude(){
+ const ask=document.querySelector('[data-action="claudeAsk"]'),add=document.querySelector('[data-action="claudeCodeAdd"]');
+ ask.disabled=add.disabled=claudeBusy;ask.textContent=claudeBusy?'Opening…':'Ask Claude';add.textContent=claudeBusy?'Please wait…':'Add to Claude Code';
+}
+function claudeDone(){claudeBusy=false;updateClaude();}
+function renderClaude(s){
+ const term=s.termux||{},ok=!!term.canRequestCommands;
+ $('claudeBadge').textContent=ok?'READY':'TERMUX SETUP';$('claudeBadge').classList.toggle('good',ok);
+ $('claudeAskNote').textContent=ok?'Opens a new Termux session running Claude Code. The server starts automatically.':'Needs Claude Code in Termux, plus command tools and Termux support turned on in Setup.';
+ if(!hostEdited&&s.lanIp&&!$('claudeHost').value)$('claudeHost').value=s.lanIp;
+ $('claudeLanNote').textContent=s.lan?'LAN access is on · port '+s.port+'.':'Turn on LAN access in Setup first, then restart the server.';
+ const list=s.claudePrompts||[],key=JSON.stringify(list);
+ if(key===savedKey)return;savedKey=key;
+ if(!list.length){const p=document.createElement('p');p.className='note';p.textContent='No saved prompts yet.';$('claudeSaved').replaceChildren(p);return;}
+ $('claudeSaved').replaceChildren(...list.map((item,i)=>{
+  const row=document.createElement('div');row.className='saved-row';
+  const use=document.createElement('button');use.type='button';use.className='saved-use';use.textContent=item.title;use.title=item.text;
+  use.addEventListener('click',()=>{$('claudePrompt').value=item.text;$('claudeTitle').value=item.title;$('claudePrompt').focus();});
+  const del=document.createElement('button');del.type='button';del.className='saved-del';del.textContent='Remove';del.setAttribute('aria-label','Remove '+item.title);
+  del.addEventListener('click',()=>{if(native)native.act('claudeDeletePrompt',JSON.stringify({index:i}));});
+  row.append(use,del);return row;
+ }));
+}
+renderPresets();
+$('claudeHost').addEventListener('input',()=>{hostEdited=true;});
+$('claudeClear').addEventListener('click',()=>{$('claudePrompt').value='';$('claudeTitle').value='';$('claudePrompt').focus();});
+$('claudePrompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();act('claudeAsk');}});
 function renderTools(list){
  const rows=list.map(t=>{const row=document.createElement('article');row.className='tool-row';row.dataset.search=(t.name+' '+t.description).toLowerCase();const name=document.createElement('code');name.textContent=t.name;const tag=document.createElement('span');tag.className='tool-tag';tag.textContent=t.annotations.readOnlyHint?'READ':'ACTION';const desc=document.createElement('p');desc.textContent=t.description;row.append(name,tag,desc);return row;});
  $('toolList').replaceChildren(...rows);
@@ -202,4 +245,4 @@ function renderTools(list){
 }
 if(native){try{renderState(JSON.parse(native.state()));renderTools(JSON.parse(native.tools()));}catch(e){showMessage(e.message);}}
 applyMotion(last&&last.motion||'full');requestAnimationFrame(()=>{moveNav(false);enterPage($('view-server'),1);});
-window.renderState=renderState;window.showMessage=showMessage;window.tunnelActionDone=tunnelActionDone;window.termuxTestDone=termuxTestDone;window.termuxSettingsDone=termuxSettingsDone;
+window.renderState=renderState;window.showMessage=showMessage;window.tunnelActionDone=tunnelActionDone;window.termuxTestDone=termuxTestDone;window.termuxSettingsDone=termuxSettingsDone;window.claudeDone=claudeDone;
