@@ -71,6 +71,16 @@ The tunnel retries dropped connections with bounded backoff while the service is
 
 The APK bundles the official [OpenAI tunnel-client 0.0.23](https://github.com/openai/tunnel-client/releases/tag/v0.0.23), verified against a pinned SHA-256 digest. Its Android DNS proxy and system CA export are adapted from Roblox MCP Bridge. TLS verification stays enabled.
 
+## Connect with Claude
+
+Open the **Claude** tab.
+
+- **Claude Code on this phone.** Install Claude Code in Termux and sign in once. Turn on command tools and Termux support in **Setup**, then tap **Add to Claude Code**. The app runs `claude mcp add --transport http --scope user android …` in Termux with your bearer token. **Copy command** gives the same line to paste yourself.
+- **Claude on a computer.** Turn on LAN access in **Setup** and restart the server. **Copy Claude Code command** gives a `claude mcp add` line that uses this phone's LAN address. **Copy Claude Desktop config** gives an `mcpServers` entry that connects through `npx mcp-remote`, which needs Node.js. Merge it into Claude → Settings → Developer → Edit Config, then restart Claude.
+- **Ask Claude.** Write a prompt, or pick a preset or saved prompt, and choose a model. The app opens a new Termux session running Claude Code with that prompt and starts the server if needed. The prompt reaches Claude as one argument and is never parsed by the shell. Saved prompts stay on the phone.
+
+Rotating the token means adding the server to Claude again.
+
 ## Connect another MCP client
 
 Start the server, then tap **Copy client config**. Direct access uses Streamable HTTP at `http://127.0.0.1:17890/mcp` with an `Authorization: Bearer …` header. A different machine needs **LAN** enabled and the phone's reachable LAN IP entered under **Client host** before copying the configuration. Keep unencrypted direct HTTP inside a trusted network or a private VPN.
