@@ -155,7 +155,7 @@ For a signed release, set `ANDROID_KEYSTORE` to the private keystore path, `ANDR
 python3 scripts/build-release.py
 ```
 
-The release output is `release/AndroidMcp-v1.2.1.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Debug builds use the separate `com.ltseverydayyou.androidmcp.debug` package so they can be installed alongside a release. Keep the same private signing key for release updates.
+The release output is `release/AndroidMcp-v1.3.0.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Debug builds use the separate `com.ltseverydayyou.androidmcp.debug` package so they can be installed alongside a release. Keep the same private signing key for release updates.
 
 GitLab CI verifies regular commits. A manually triggered pipeline with `PUBLISH_RELEASE=1` builds, verifies, signs, uploads to the generic package registry and creates a GitLab release. Supply the signing keystore as `ANDROID_KEYSTORE_B64` and both passwords as private CI variables. Prefer masked, hidden and protected project variables. The release job uses GitLab's job token for package upload and release publishing.
 
