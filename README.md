@@ -2,7 +2,7 @@
 
 A native Android MCP server by Vyperia. Version 1.2.0 adds package inspection and deployment, app diagnostics, resumable file transfer, and accessibility selectors. The app also supports video capture and analysis, optional Termux commands, interactive terminal sessions, and Termux:API. The interface uses the shared dark layout from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge).
 
-[Download the APK](https://gitlab.com/ltseverydayyou/android-mcp/-/releases) · [Source](https://gitlab.com/ltseverydayyou/android-mcp)
+[Download the APK](https://github.com/ltseverydayyou/android-mcp/releases) · [Source](https://github.com/ltseverydayyou/android-mcp)
 
 **Installing v1.0.2:** This release uses a new signing key. Uninstall v1.0.0 or v1.0.1 before installing; Android cannot update those versions in place. Uninstalling removes the app's settings, saved keys and private workspace, so copy anything you need first. Re-enable the required Android permissions after installation. Keep the new signing key for subsequent updates.
 
