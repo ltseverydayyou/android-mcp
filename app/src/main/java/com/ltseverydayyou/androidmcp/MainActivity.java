@@ -332,8 +332,8 @@ public final class MainActivity extends Activity {
             case "claudeInstallDocs": open("https://code.claude.com/docs/en/setup"); break;
             case "tunnels": open("https://platform.openai.com/settings/organization/tunnels"); break;
             case "plugins": open("https://chatgpt.com"); break;
-            case "releases": open("https://gitlab.com/ltseverydayyou/android-mcp/-/releases"); break;
-            case "repo": open("https://gitlab.com/ltseverydayyou/android-mcp"); break;
+            case "releases": open("https://github.com/ltseverydayyou/android-mcp/releases"); break;
+            case "repo": open("https://github.com/ltseverydayyou/android-mcp"); break;
             case "shizukuInfo": open("https://shizuku.rikka.app/download/"); break;
             case "selfTest": work.execute(this::selfTest); break;
             default: throw new IllegalArgumentException("Unknown action");
