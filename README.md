@@ -1,6 +1,6 @@
 # Android MCP
 
-A native Android MCP server by Vyperia. Version 1.2.0 adds package inspection and deployment, app diagnostics, resumable file transfer, and accessibility selectors. The app also supports video capture and analysis, optional Termux commands, interactive terminal sessions, and Termux:API. The interface uses the shared dark layout from [Roblox MCP Bridge](https://gitlab.com/ltseverydayyou/roblox-mcp-bridge).
+A native Android MCP server by Vyperia. Version 1.2.0 adds package inspection and deployment, app diagnostics, resumable file transfer, and accessibility selectors. The app also supports video capture and analysis, optional Termux commands, interactive terminal sessions, and Termux:API. The interface uses the shared dark layout from [Roblox MCP Bridge](https://github.com/ltseverydayyou/roblox-mcp-bridge).
 
 [Download the APK](https://github.com/ltseverydayyou/android-mcp/releases) · [Source](https://github.com/ltseverydayyou/android-mcp)
 
@@ -157,7 +157,7 @@ python3 scripts/build-release.py
 
 The release output is `release/AndroidMcp-v1.3.0.apk` with `SHA256SUMS`. Release filenames and tags follow `versionName` in `app/build.gradle`. Debug builds use the separate `com.ltseverydayyou.androidmcp.debug` package so they can be installed alongside a release. Keep the same private signing key for release updates.
 
-GitLab CI verifies regular commits. A manually triggered pipeline with `PUBLISH_RELEASE=1` builds, verifies, signs, uploads to the generic package registry and creates a GitLab release. Supply the signing keystore as `ANDROID_KEYSTORE_B64` and both passwords as private CI variables. Prefer masked, hidden and protected project variables. The release job uses GitLab's job token for package upload and release publishing.
+Run scripts/build-release.py with the existing Android signing key, then use scripts/publish-release.py to publish the verified APK and checksums to GitHub Releases. Keep signing credentials outside the repository.
 
 ## Validation
 
@@ -172,8 +172,8 @@ Protocol tests cover authentication, denied browser origins, initialization/vers
 - [Android foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use)
 - [Shizuku developer guide](https://github.com/RikkaApps/Shizuku-API#userservice)
 - [MCP 2025-11-25 transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
-- [GitLab release API](https://docs.gitlab.com/api/releases/)
-- [GitLab CI variables](https://docs.gitlab.com/ci/variables/)
+- [GitHub Releases API](https://docs.github.com/rest/releases/releases)
+- [GitHub Actions secrets](https://docs.github.com/actions/security-guides/using-secrets-in-github-actions)
 
 Shared CSS and Android tunnel helpers derive from Vyperia's Roblox MCP Bridge, a continuation of upio/notpoiu's original MCP project. See [LICENSE](LICENSE). Bundled tunnel-client notices and dependency licenses are included under the APK's `assets/licenses/openai-tunnel-client` directory.
 
